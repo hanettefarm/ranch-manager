@@ -1,0 +1,2437 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>목장 번식·분만 관리 시스템</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Supabase JS Client (클라우드 실시간 동기화용) -->
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <!-- Google Fonts: Noto Sans KR & Inter -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+KR:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['"Noto Sans KR"', 'Inter', 'sans-serif'],
+          },
+          colors: {
+            brand: {
+              50: '#f0fdfa',
+              100: '#ccfbf1',
+              500: '#14b8a6',
+              600: '#0d9488',
+              700: '#0f766e',
+              800: '#115e59',
+              900: '#134e4a',
+            },
+          },
+        },
+      },
+    };
+  </script>
+  <style>
+    body {
+      font-family: 'Noto Sans KR', 'Inter', sans-serif;
+      background-color: #f8fafc;
+      color: #0f172a;
+      -webkit-tap-highlight-color: transparent;
+    }
+    /* Hide scrollbar for horizontal filter pills on mobile */
+    .no-scrollbar::-webkit-scrollbar {
+      display: none;
+    }
+    .no-scrollbar {
+      -ms-overflow-style: none;
+      scrollbar-width: none;
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col">
+
+  <!-- 상단 네비게이션 헤더 -->
+  <header class="sticky top-0 z-30 bg-brand-800 text-white shadow-md">
+    <div class="max-w-6xl mx-auto px-4 py-3 flex items-center justify-between gap-3">
+      <div class="flex items-center gap-2.5 min-w-0 cursor-pointer" onclick="navigateHome()">
+        <div class="w-10 h-10 rounded-xl bg-white/15 flex items-center justify-center shrink-0 text-xl">
+          🐄
+        </div>
+        <div class="min-w-0">
+          <h1 class="text-lg sm:text-xl font-extrabold leading-tight truncate">번식·분만 특화 목장 관리</h1>
+          <p class="text-xs text-brand-100 truncate" id="header-date-label">한국 시간 기준</p>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-2 shrink-0">
+        <button
+          onclick="openSupabaseModal()"
+          id="btn-cloud-sync"
+          class="p-2.5 sm:px-3.5 sm:py-2 rounded-xl bg-white/15 text-white hover:bg-white/25 text-sm font-bold shadow-sm transition flex items-center gap-1.5"
+          title="Supabase 클라우드 동기화 설정"
+        >
+          <span id="cloud-status-dot" class="w-2 h-2 rounded-full bg-slate-300"></span>
+          <span>☁️ 클라우드</span>
+        </button>
+        <button
+          onclick="openImportModal()"
+          class="p-2.5 sm:px-3.5 sm:py-2 rounded-xl bg-amber-300 text-slate-950 hover:bg-amber-200 active:bg-amber-400 text-sm font-extrabold shadow-sm transition flex items-center gap-1.5"
+          title="소 개체목록 일괄 업로드 및 백업"
+        >
+          <span>📥</span>
+          <span>개체 일괄 업로드</span>
+        </button>
+        <button
+          onclick="openAddAnimalModal()"
+          class="px-3.5 py-2.5 sm:px-4 sm:py-2 rounded-xl bg-white text-brand-800 hover:bg-brand-50 active:bg-brand-100 text-sm font-bold shadow-sm transition flex items-center gap-1"
+        >
+          <span>+</span>
+          <span>개체 등록</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- 메인 콘텐츠 영역 -->
+  <main class="flex-1 w-full max-w-6xl mx-auto px-4 py-5 pb-24 sm:pb-12">
+
+    <!-- ===================================== -->
+    <!-- 1. 번식·분만 대시보드 뷰 -->
+    <!-- ===================================== -->
+    <section id="view-dashboard" class="space-y-5">
+
+      <!-- 상단 KPI 요약 4개 -->
+      <div class="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+        <button
+          onclick="setKpiFilter('calving')"
+          id="kpi-calving"
+          class="text-left bg-amber-50 rounded-2xl p-4 border-2 border-amber-200 shadow-sm hover:border-amber-400 transition flex flex-col justify-between gap-2"
+        >
+          <div class="flex items-center justify-between">
+            <span class="text-xs sm:text-sm font-bold text-amber-800">분만 임박 (±7일)</span>
+            <span class="text-xl">⏰</span>
+          </div>
+          <p class="text-3xl font-extrabold text-amber-700"><span id="kpi-calving-count">0</span><span class="text-base font-bold ml-1">두</span></p>
+        </button>
+
+        <button
+          onclick="setKpiFilter('preg_check')"
+          id="kpi-preg"
+          class="text-left bg-sky-50 rounded-2xl p-4 border-2 border-sky-200 shadow-sm hover:border-sky-400 transition flex flex-col justify-between gap-2"
+        >
+          <div class="flex items-center justify-between">
+            <span class="text-xs sm:text-sm font-bold text-sky-800">임신감정 예정</span>
+            <span class="text-xl">🩺</span>
+          </div>
+          <p class="text-3xl font-extrabold text-sky-700"><span id="kpi-preg-count">0</span><span class="text-base font-bold ml-1">두</span></p>
+        </button>
+
+        <button
+          onclick="setKpiFilter('heat_watch')"
+          id="kpi-heat"
+          class="text-left bg-rose-50 rounded-2xl p-4 border-2 border-rose-200 shadow-sm hover:border-rose-400 transition flex flex-col justify-between gap-2"
+        >
+          <div class="flex items-center justify-between">
+            <span class="text-xs sm:text-sm font-bold text-rose-800">발정·재발정 관찰</span>
+            <span class="text-xl">🔥</span>
+          </div>
+          <p class="text-3xl font-extrabold text-rose-700"><span id="kpi-heat-count">0</span><span class="text-base font-bold ml-1">두</span></p>
+          <span class="text-[11px] text-rose-600 font-semibold">수정 후 18~24일 · 미감정</span>
+        </button>
+
+        <button
+          onclick="setKpiFilter('dry_postpartum')"
+          id="kpi-dry"
+          class="text-left bg-brand-50 rounded-2xl p-4 border-2 border-brand-200 shadow-sm hover:border-brand-400 transition flex flex-col justify-between gap-2"
+        >
+          <div class="flex items-center justify-between">
+            <span class="text-xs sm:text-sm font-bold text-brand-800">건유·분만 후 관찰</span>
+            <span class="text-xl">🍼</span>
+          </div>
+          <p class="text-3xl font-extrabold text-brand-700"><span id="kpi-dry-count">0</span><span class="text-base font-bold ml-1">두</span></p>
+          <span class="text-[11px] text-brand-700 font-semibold">건유 권장 · 공태/초발정</span>
+        </button>
+      </div>
+
+      <!-- ===================================== -->
+      <!-- 월간 번식·건강 자동 달력 -->
+      <!-- ===================================== -->
+      <div class="bg-white rounded-2xl p-4 sm:p-5 border border-slate-200 shadow-sm space-y-4">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <h2 class="text-lg font-extrabold text-slate-900 flex items-center gap-2">
+              <span>📅</span>
+              <span>번식·분만 자동 달력</span>
+            </h2>
+            <p class="text-xs text-slate-500 mt-0.5">발정, 수정, 분만 예정일, 건유, 휴약 종료일이 자동으로 기록됩니다.</p>
+          </div>
+          <div class="flex items-center gap-2">
+            <button onclick="changeCalendarMonth(-1)" class="px-3 py-1.5 rounded-xl border border-slate-300 text-sm font-bold hover:bg-slate-100">‹ 이전</button>
+            <span id="calendar-month-label" class="text-sm sm:text-base font-extrabold text-slate-900 min-w-[96px] text-center">2026년 12월</span>
+            <button onclick="changeCalendarMonth(1)" class="px-3 py-1.5 rounded-xl border border-slate-300 text-sm font-bold hover:bg-slate-100">다음 ›</button>
+            <button onclick="goCalendarToday()" class="px-3 py-1.5 rounded-xl bg-slate-900 text-white text-xs font-extrabold hover:bg-slate-800">오늘</button>
+          </div>
+        </div>
+
+        <!-- 범례 -->
+        <div class="flex flex-wrap gap-2 text-[11px] font-bold">
+          <span class="px-2 py-0.5 rounded bg-amber-100 text-amber-800">● 분만/예정</span>
+          <span class="px-2 py-0.5 rounded bg-sky-100 text-sky-800">● 수정/감정</span>
+          <span class="px-2 py-0.5 rounded bg-rose-100 text-rose-800">● 발정</span>
+          <span class="px-2 py-0.5 rounded bg-brand-100 text-brand-800">● 건유</span>
+          <span class="px-2 py-0.5 rounded bg-red-100 text-red-700">● 휴약종료</span>
+        </div>
+
+        <!-- 달력 그리드 -->
+        <div class="grid grid-cols-7 gap-1 text-center text-xs font-extrabold text-slate-500">
+          <div class="py-1 text-red-500">일</div>
+          <div class="py-1">월</div>
+          <div class="py-1">화</div>
+          <div class="py-1">수</div>
+          <div class="py-1">목</div>
+          <div class="py-1">금</div>
+          <div class="py-1 text-sky-600">토</div>
+        </div>
+        <div id="calendar-grid" class="grid grid-cols-7 gap-1"></div>
+
+        <!-- 선택한 날짜의 상세 이벤트 -->
+        <div class="pt-3 border-t border-slate-100 space-y-2">
+          <div class="flex items-center justify-between">
+            <h3 id="calendar-selected-label" class="text-sm font-extrabold text-slate-900">선택한 날짜 일정</h3>
+            <span id="calendar-selected-count" class="text-xs font-bold text-slate-500">0건</span>
+          </div>
+          <div id="calendar-selected-events" class="space-y-2"></div>
+        </div>
+      </div>
+
+      <!-- 번식 캘린더/타임라인 보드 (날짜별·D-day별 필터 + 검색 + 구역) -->
+      <div class="bg-white rounded-2xl p-4 border border-slate-200 shadow-sm space-y-3">
+        <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+          <div class="flex gap-1.5 overflow-x-auto no-scrollbar pb-1" id="dday-filter-bar">
+            <button onclick="setDdayFilter('all')" data-dday="all" class="dday-pill px-3.5 py-2 rounded-xl text-sm font-bold bg-slate-900 text-white shrink-0">전체 보드</button>
+            <button onclick="setDdayFilter('today')" data-dday="today" class="dday-pill px-3.5 py-2 rounded-xl text-sm font-bold bg-slate-100 text-slate-700 shrink-0">오늘 (D-Day)</button>
+            <button onclick="setDdayFilter('7days')" data-dday="7days" class="dday-pill px-3.5 py-2 rounded-xl text-sm font-bold bg-slate-100 text-slate-700 shrink-0">7일 내 예정</button>
+            <button onclick="setDdayFilter('overdue')" data-dday="overdue" class="dday-pill px-3.5 py-2 rounded-xl text-sm font-bold bg-slate-100 text-slate-700 shrink-0">지연/초과</button>
+          </div>
+
+          <div class="flex flex-col sm:flex-row gap-2.5 lg:w-[440px]">
+            <div class="relative flex-1">
+              <span class="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400">🔍</span>
+              <input
+                type="text"
+                id="search-input"
+                oninput="renderDashboard()"
+                placeholder="이표번호, 별칭 검색..."
+                class="w-full pl-9 pr-3 py-2.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500"
+              />
+            </div>
+            <select
+              id="zone-filter"
+              onchange="renderDashboard()"
+              class="px-3 py-2.5 rounded-xl border border-slate-300 bg-white text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-brand-500"
+            >
+              <option value="all">모든 구역</option>
+              <option value="운동장">운동장</option>
+              <option value="건유칸">건유칸</option>
+              <option value="기타">기타</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="flex items-center justify-between text-xs sm:text-sm text-slate-500 pt-1 border-t border-slate-100">
+          <div class="flex flex-wrap items-center gap-2">
+            <div id="active-filter-summary" class="font-semibold text-brand-800">필터: 전체 번식 보드</div>
+            <button
+              id="btn-batch-filter"
+              onclick="toggleBatchOnlyFilter()"
+              class="hidden px-2.5 py-1 rounded-lg bg-amber-100 text-amber-900 border border-amber-300 text-xs font-extrabold hover:bg-amber-200"
+            >
+              방금 일괄 등록된 개체만 보기 (해제)
+            </button>
+            <button
+              id="btn-undo-batch"
+              onclick="undoLastBatchImport()"
+              class="hidden px-2.5 py-1 rounded-lg bg-slate-900 text-white text-xs font-extrabold hover:bg-slate-800"
+            >
+              ↩ 직전 업로드 되돌리기
+            </button>
+          </div>
+          <span>표시 <strong id="filtered-count" class="text-slate-900">0</strong>두</span>
+        </div>
+      </div>
+
+      <!-- 개체 카드 목록 (원클릭 번식 액션 포함) -->
+      <div id="animal-list-container" class="grid grid-cols-1 md:grid-cols-2 gap-3.5"></div>
+
+      <!-- ===================================== -->
+      <!-- 전체 기록 목록 -->
+      <!-- ===================================== -->
+      <div class="bg-white rounded-2xl p-4 sm:p-5 border border-slate-200 shadow-sm space-y-4">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <h2 class="text-lg font-extrabold text-slate-900 flex items-center gap-2">
+              <span>📋</span>
+              <span>전체 기록 목록</span>
+            </h2>
+            <p class="text-xs text-slate-500 mt-0.5">번식·건강·이동 기록을 최신 날짜순으로 확인합니다.</p>
+          </div>
+          <div class="flex flex-wrap gap-1.5" id="history-type-filter-bar">
+            <button onclick="setHistoryFilter('all')" data-hfilter="all" class="hfilter-pill px-3 py-1.5 rounded-xl text-xs font-bold bg-slate-900 text-white">전체</button>
+            <button onclick="setHistoryFilter('breeding')" data-hfilter="breeding" class="hfilter-pill px-3 py-1.5 rounded-xl text-xs font-bold bg-slate-100 text-slate-700">번식/분만</button>
+            <button onclick="setHistoryFilter('health')" data-hfilter="health" class="hfilter-pill px-3 py-1.5 rounded-xl text-xs font-bold bg-slate-100 text-slate-700">건강/투약</button>
+            <button onclick="setHistoryFilter('movement')" data-hfilter="movement" class="hfilter-pill px-3 py-1.5 rounded-xl text-xs font-bold bg-slate-100 text-slate-700">이동/출하</button>
+          </div>
+        </div>
+
+        <div class="relative">
+          <span class="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400">🔍</span>
+          <input
+            type="text"
+            id="history-search-input"
+            oninput="renderHistoryList()"
+            placeholder="이표번호, 별칭, 내용, 약제명 검색..."
+            class="w-full pl-9 pr-3 py-2.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500"
+          />
+        </div>
+
+        <div id="history-list-container" class="max-h-96 overflow-y-auto divide-y divide-slate-100 border border-slate-200 rounded-xl"></div>
+      </div>
+    </section>
+
+    <!-- 개체 상세 드로어 모달 -->
+    <div id="modal-animal-drawer" class="fixed inset-0 z-50 hidden bg-slate-900/60 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4">
+      <div class="bg-white w-full sm:max-w-2xl rounded-t-3xl sm:rounded-2xl shadow-2xl max-h-[90vh] flex flex-col overflow-hidden">
+        <div class="px-5 py-4 border-b border-slate-200 flex items-center justify-between bg-slate-50">
+          <div>
+            <h3 id="drawer-title" class="text-lg font-extrabold text-slate-900">개체 상세</h3>
+            <p id="drawer-subtitle" class="text-xs text-slate-500"></p>
+          </div>
+          <div class="flex items-center gap-2">
+            <button onclick="promptDeleteAnimal()" class="px-3 py-1.5 rounded-lg bg-red-50 text-red-700 hover:bg-red-100 text-xs font-extrabold">삭제</button>
+            <button onclick="closeAnimalDrawer()" class="w-9 h-9 rounded-full hover:bg-slate-200 flex items-center justify-center text-slate-600 font-bold text-lg">✕</button>
+          </div>
+        </div>
+        <div id="drawer-body" class="p-5 overflow-y-auto space-y-4"></div>
+      </div>
+    </div>
+
+    <!-- 번식 원클릭 액션 모달 -->
+    <div id="modal-breeding-action" class="fixed inset-0 z-50 hidden bg-slate-900/60 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4">
+      <div class="bg-white w-full sm:max-w-lg rounded-t-3xl sm:rounded-2xl shadow-2xl overflow-hidden">
+        <div class="px-5 py-4 border-b border-slate-200 flex items-center justify-between bg-slate-50">
+          <div>
+            <h3 id="ba-title" class="text-lg font-extrabold text-slate-900">번식 기록</h3>
+            <p id="ba-subtitle" class="text-xs text-slate-500"></p>
+          </div>
+          <button onclick="closeBreedingActionModal()" class="w-9 h-9 rounded-full hover:bg-slate-200 flex items-center justify-center text-slate-600 font-bold text-lg">✕</button>
+        </div>
+        <form id="breeding-action-form" onsubmit="handleBreedingActionSubmit(event)" class="p-5 space-y-3">
+          <div id="ba-fields" class="space-y-3"></div>
+          <p id="ba-preview" class="text-xs font-bold text-brand-700 bg-brand-50 px-3 py-2 rounded-xl"></p>
+          <div class="flex gap-2 pt-2">
+            <button type="button" onclick="closeBreedingActionModal()" class="flex-1 py-3 rounded-xl border border-slate-300 text-slate-700 font-bold text-sm">취소</button>
+            <button type="submit" class="flex-1 py-3 rounded-xl bg-brand-700 hover:bg-brand-800 text-white font-extrabold text-sm">저장</button>
+          </div>
+        </form>
+      </div>
+    </div>
+
+    <!-- 새 개체 등록 모달 -->
+    <div id="modal-add-animal" class="fixed inset-0 z-50 hidden bg-slate-900/60 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4">
+      <div class="bg-white w-full sm:max-w-lg rounded-t-3xl sm:rounded-2xl shadow-2xl overflow-hidden">
+        <div class="px-5 py-4 border-b border-slate-200 flex items-center justify-between bg-slate-50">
+          <h3 class="text-lg font-extrabold text-slate-900">새 개체 등록</h3>
+          <button onclick="closeAddAnimalModal()" class="w-9 h-9 rounded-full hover:bg-slate-200 flex items-center justify-center text-slate-600 font-bold text-lg">✕</button>
+        </div>
+        <form onsubmit="handleAddAnimalSubmit(event)" class="p-5 space-y-3 text-sm">
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <input name="ear_tag_no" required placeholder="이표번호 (예: 002-1101-2401)" class="rounded-xl border border-slate-300 px-3 py-2.5" />
+            <input name="alias" placeholder="별칭/관리번호" class="rounded-xl border border-slate-300 px-3 py-2.5" />
+            <select name="sex" class="rounded-xl border border-slate-300 px-3 py-2.5 bg-white">
+              <option value="암">암</option>
+              <option value="수">수</option>
+              <option value="거세">거세</option>
+            </select>
+            <select name="current_zone" class="rounded-xl border border-slate-300 px-3 py-2.5 bg-white">
+              <option value="운동장">운동장</option>
+              <option value="건유칸">건유칸</option>
+              <option value="기타">기타</option>
+            </select>
+            <input name="birth_date" type="date" class="rounded-xl border border-slate-300 px-3 py-2.5" />
+            <select name="origin_type" class="rounded-xl border border-slate-300 px-3 py-2.5 bg-white">
+              <option value="자가생산">자가생산</option>
+              <option value="구매입식">구매입식</option>
+            </select>
+          </div>
+          <div class="flex gap-2 pt-2">
+            <button type="button" onclick="closeAddAnimalModal()" class="flex-1 py-3 rounded-xl border border-slate-300 text-slate-700 font-bold">취소</button>
+            <button type="submit" class="flex-1 py-3 rounded-xl bg-brand-700 hover:bg-brand-800 text-white font-extrabold">등록</button>
+          </div>
+        </form>
+      </div>
+    </div>
+  </main>
+
+  <!-- ===================================== -->
+  <!-- 모달 2: CSV 양식 다운로드 · 일괄 업로드 · 백업 -->
+  <!-- ===================================== -->
+  <div id="modal-import" class="fixed inset-0 z-50 hidden bg-slate-900/60 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4">
+    <div class="bg-white w-full sm:max-w-4xl rounded-t-3xl sm:rounded-2xl shadow-2xl max-h-[92vh] flex flex-col overflow-hidden">
+      <div class="px-5 py-4 border-b border-slate-200 flex items-center justify-between bg-slate-50">
+        <div>
+          <h3 class="text-lg font-extrabold text-slate-900">소 개체목록 일괄 업로드 & 백업</h3>
+          <p class="text-xs text-slate-500">양식 다운로드 → 엑셀/구글시트 입력 → 업로드 미리보기 → 즉시 반영</p>
+        </div>
+        <button onclick="closeImportModal()" class="w-9 h-9 rounded-full hover:bg-slate-200 flex items-center justify-center text-slate-600 font-bold text-lg">✕</button>
+      </div>
+      <div class="p-5 overflow-y-auto space-y-5">
+        <!-- 1. 양식 다운로드 2종 + 작성 가이드 -->
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+          <div class="p-4 rounded-xl bg-brand-50 border border-brand-200 flex flex-col justify-between gap-3">
+            <div>
+              <p class="font-extrabold text-brand-900 text-sm">1) 개체목록 기본 양식 (샘플 3행)</p>
+              <p class="text-xs text-brand-700 mt-1">이표번호, 별칭, 성별, 생년월일, 구역, 상태, 메모 중심의 간편 CSV(UTF-8 BOM)</p>
+            </div>
+            <button onclick="downloadImportTemplate('basic')" class="w-full py-2.5 px-3 rounded-xl bg-brand-700 hover:bg-brand-800 text-white font-bold text-xs">
+              ⬇ cattle_import_template.csv 다운로드
+            </button>
+          </div>
+          <div class="p-4 rounded-xl bg-amber-50 border border-amber-200 flex flex-col justify-between gap-3">
+            <div>
+              <p class="font-extrabold text-amber-950 text-sm">2) 번식·휴약 통합 양식 (샘플 3행)</p>
+              <p class="text-xs text-amber-800 mt-1">최근수정일, 분만예정일, 건유예정일, 휴약종료일, 휴약약제까지 한 번에 입력</p>
+            </div>
+            <button onclick="downloadImportTemplate('breeding')" class="w-full py-2.5 px-3 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-bold text-xs">
+              ⬇ cattle_with_breeding_template.csv 다운로드
+            </button>
+          </div>
+        </div>
+
+        <details class="rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-xs text-slate-700">
+          <summary class="font-extrabold text-slate-900 cursor-pointer">작성 가이드 보기 (한글·영문 열 자동 인식 규칙)</summary>
+          <ul class="mt-2 space-y-1 list-disc pl-4">
+            <li><strong>필수 열:</strong> <code>이표번호</code>(또는 <code>ear_tag_no</code>). 누락되거나 파일 내 중복이면 오류 행으로 표시됩니다.</li>
+            <li><strong>날짜 형식:</strong> <code>YYYY-MM-DD</code> (예: <code>2026-12-30</code>). 잘못된 날짜는 경고/오류로 감지됩니다.</li>
+            <li><strong>성별/상태 정규화:</strong> 성별은 <code>암/수/거세</code>(또는 <code>female/male/castrated</code>), 상태는 <code>사육중/출하/폐사/전출</code>로 자동 변환됩니다.</li>
+            <li><strong>번식·휴약 자동 반영:</strong> <code>최근수정일</code>/<code>분만예정일</code>은 <code>breeding_logs</code>에, <code>휴약종료일</code>은 <code>health_logs</code>에 자동 생성됩니다.</li>
+          </ul>
+        </details>
+
+        <!-- 2. 드래그앤드롭 / 파일 선택 + 중복 처리 모드 -->
+        <div class="space-y-3 p-4 rounded-xl border border-slate-200 bg-white">
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <label class="text-xs font-extrabold text-slate-800">
+              기존 개체와 이표번호가 겹칠 때 처리 방식:
+              <select id="import-conflict-mode" onchange="revalidateImportPreview()" class="ml-1.5 px-2.5 py-1.5 rounded-lg border border-slate-300 bg-slate-50 text-xs font-bold">
+                <option value="upsert">덮어쓰기 (업데이트)</option>
+                <option value="insert_only">신규만 추가 (기존 유지)</option>
+              </select>
+            </label>
+            <span class="text-[11px] text-slate-500">지원: .csv, .tsv, .txt (UTF-8 BOM / 따옴표 / 줄바꿈 지원)</span>
+          </div>
+
+          <div
+            id="dropzone-import"
+            ondragover="handleImportDragOver(event)"
+            ondragleave="handleImportDragLeave(event)"
+            ondrop="handleImportDrop(event)"
+            class="border-2 border-dashed border-slate-300 hover:border-brand-500 rounded-2xl p-6 text-center bg-slate-50/70 transition cursor-pointer"
+            onclick="document.getElementById('csv-file-input').click()"
+          >
+            <p class="text-sm font-extrabold text-slate-800">여기에 CSV/TSV/TXT 파일을 끌어다 놓거나 클릭해 선택하세요</p>
+            <p id="selected-import-filename" class="text-xs text-slate-500 mt-1">선택된 파일 없음</p>
+            <input
+              type="file"
+              id="csv-file-input"
+              accept=".csv,.tsv,.txt,text/csv,text/tab-separated-values,text/plain"
+              onchange="handleCsvFilePreview(event)"
+              class="hidden"
+            />
+          </div>
+
+          <!-- 미리보기 & 검증 결과 -->
+          <div id="csv-preview-area" class="hidden space-y-3 pt-2">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div class="flex flex-wrap items-center gap-2 text-xs font-extrabold">
+                <span class="px-2.5 py-1 rounded-lg bg-slate-100 text-slate-800">전체 <span id="csv-total-count">0</span>행</span>
+                <span class="px-2.5 py-1 rounded-lg bg-emerald-100 text-emerald-800">정상 <span id="csv-valid-count">0</span>행</span>
+                <span class="px-2.5 py-1 rounded-lg bg-red-100 text-red-800">오류 <span id="csv-error-count">0</span>행</span>
+                <span class="px-2.5 py-1 rounded-lg bg-amber-100 text-amber-900">중복/건너뜀 <span id="csv-skip-count">0</span>행</span>
+              </div>
+              <button
+                id="btn-commit-batch-import"
+                onclick="commitCsvImport()"
+                class="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-sm disabled:opacity-50"
+              >
+                바로 적용하기
+              </button>
+            </div>
+
+            <div class="max-h-64 overflow-auto border border-slate-200 rounded-xl">
+              <table class="w-full text-left text-xs">
+                <thead class="bg-slate-50 border-b border-slate-200 sticky top-0">
+                  <tr>
+                    <th class="p-2.5">행</th>
+                    <th class="p-2.5">제외</th>
+                    <th class="p-2.5">판정</th>
+                    <th class="p-2.5">이표번호</th>
+                    <th class="p-2.5">별칭</th>
+                    <th class="p-2.5">성별/구역</th>
+                    <th class="p-2.5">번식·휴약 요약</th>
+                    <th class="p-2.5">검증 메시지</th>
+                  </tr>
+                </thead>
+                <tbody id="csv-preview-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        <!-- 3. 기존 백업/복원 & 초기화 -->
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+          <div class="p-4 rounded-xl bg-brand-50 border border-brand-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+              <p class="font-bold text-brand-900 text-sm">전체 데이터 JSON 백업/복원</p>
+              <p class="text-xs text-brand-700 mt-0.5">개체·번식·건강·이동 이력을 통째로 보관</p>
+            </div>
+            <div class="flex gap-2 shrink-0">
+              <button onclick="downloadFullJsonBackup()" class="px-3 py-2 rounded-xl bg-brand-700 hover:bg-brand-800 text-white font-bold text-xs">⬇ JSON</button>
+              <label class="px-3 py-2 rounded-xl bg-white border border-brand-300 text-brand-800 font-bold text-xs cursor-pointer hover:bg-brand-100">
+                ⬆ 복원
+                <input type="file" accept="application/json,.json" onchange="handleJsonRestore(event)" class="hidden" />
+              </label>
+            </div>
+          </div>
+
+          <div class="p-4 rounded-xl bg-slate-50 border border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+              <p class="font-bold text-slate-900 text-sm">현재 개체 목록 CSV 내보내기</p>
+              <p class="text-xs text-slate-600 mt-0.5">엑셀용 UTF-8 BOM CSV 파일</p>
+            </div>
+            <button onclick="downloadAnimalsCsv()" class="px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs shrink-0">
+              ⬇ CSV 내보내기
+            </button>
+          </div>
+        </div>
+
+        <!-- 샘플 데이터 초기화 -->
+        <div class="pt-3 border-t border-slate-200 flex items-center justify-between">
+          <span class="text-xs text-slate-500">테스트 데이터를 처음 상태로 되돌릴 수 있습니다.</span>
+          <button onclick="promptResetDemoData()" class="px-3 py-1.5 rounded-lg border border-slate-300 text-slate-600 hover:bg-slate-100 text-xs font-bold">
+            샘플 데이터 초기화
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===================================== -->
+  <!-- 커스텀 확인/알림 모달 (alert/confirm 대체) -->
+  <!-- ===================================== -->
+  <div id="modal-supabase" class="fixed inset-0 z-50 hidden bg-slate-900/60 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4">
+    <div class="bg-white w-full sm:max-w-lg rounded-t-3xl sm:rounded-2xl shadow-2xl overflow-hidden">
+      <div class="px-5 py-4 border-b border-slate-200 flex items-center justify-between bg-slate-50">
+        <div>
+          <h3 class="text-lg font-extrabold text-slate-900">☁️ Supabase 클라우드 동기화</h3>
+          <p class="text-xs text-slate-500">PC와 휴대폰에서 같은 목장 데이터를 실시간으로 공유합니다.</p>
+        </div>
+        <button onclick="closeSupabaseModal()" class="w-9 h-9 rounded-full hover:bg-slate-200 flex items-center justify-center text-slate-600 font-bold text-lg">✕</button>
+      </div>
+      <div class="p-5 space-y-4 text-sm">
+        <div id="supabase-status-banner" class="p-3 rounded-xl bg-slate-100 text-slate-700 text-xs font-bold">
+          현재 상태: 로컬 저장소(이 기기)만 사용 중
+        </div>
+        <label class="block text-xs font-bold text-slate-700">
+          Project URL (예: https://xxxx.supabase.co)
+          <input id="sb-url-input" type="url" placeholder="https://xxxx.supabase.co" class="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm font-normal" />
+        </label>
+        <label class="block text-xs font-bold text-slate-700">
+          anon public key
+          <textarea id="sb-key-input" rows="3" placeholder="eyJhbGciOi..." class="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2.5 text-xs font-mono"></textarea>
+        </label>
+        <div class="grid grid-cols-2 gap-2 pt-1">
+          <button type="button" onclick="saveAndConnectSupabase()" class="py-3 rounded-xl bg-brand-700 hover:bg-brand-800 text-white font-extrabold text-sm">연결 및 저장</button>
+          <button type="button" onclick="pullFromSupabase(true)" class="py-3 rounded-xl bg-sky-600 hover:bg-sky-700 text-white font-extrabold text-sm">클라우드 불러오기</button>
+        </div>
+        <div class="grid grid-cols-2 gap-2">
+          <button type="button" onclick="pushToSupabase(true)" class="py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs">현재 데이터 올리기</button>
+          <button type="button" onclick="disconnectSupabase()" class="py-2.5 rounded-xl border border-red-300 text-red-700 hover:bg-red-50 font-bold text-xs">연결 해제</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div id="modal-confirm" class="fixed inset-0 z-[60] hidden bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+    <div class="bg-white w-full max-w-sm rounded-2xl shadow-2xl p-6 space-y-4">
+      <div class="flex items-start gap-3">
+        <div id="confirm-icon" class="w-10 h-10 rounded-full bg-red-100 text-red-600 flex items-center justify-center text-xl shrink-0">⚠️</div>
+        <div>
+          <h4 id="confirm-title" class="text-lg font-extrabold text-slate-900">확인</h4>
+          <p id="confirm-message" class="text-sm text-slate-600 mt-1 whitespace-pre-line leading-relaxed"></p>
+        </div>
+      </div>
+      <div class="flex gap-2 pt-2">
+        <button id="confirm-cancel-btn" onclick="closeConfirmModal()" class="flex-1 py-3 rounded-xl border border-slate-300 text-slate-700 font-bold text-sm">취소</button>
+        <button id="confirm-ok-btn" class="flex-1 py-3 rounded-xl bg-red-600 hover:bg-red-700 text-white font-bold text-sm">확인</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 토스트 메시지 -->
+  <div id="toast-container" class="fixed bottom-5 left-1/2 -translate-x-1/2 z-[70] pointer-events-none flex flex-col gap-2 w-[90%] max-w-sm"></div>
+
+  <script>
+    // =========================================================================
+    // 1. 유틸리티 & 한국 시간(KST) 날짜 헬퍼
+    // =========================================================================
+    const STORAGE_KEY = 'smart_ranch_breeding_v2';
+    const SUPABASE_CONFIG_KEY = 'smart_ranch_supabase_cfg_v1';
+    let sbClient = null;
+    let sbSyncTimer = null;
+
+    function getTodayKst() {
+      return new Intl.DateTimeFormat('en-CA', {
+        timeZone: 'Asia/Seoul',
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+      }).format(new Date());
+    }
+
+    function addDays(dateStr, days) {
+      const [y, m, d] = dateStr.split('-').map(Number);
+      const dt = new Date(Date.UTC(y, m - 1, d));
+      dt.setUTCDate(dt.getUTCDate() + days);
+      return dt.toISOString().slice(0, 10);
+    }
+
+    function diffDaysFromToday(targetDateStr) {
+      if (!targetDateStr) return null;
+      const today = getTodayKst();
+      const [y1, m1, d1] = today.split('-').map(Number);
+      const [y2, m2, d2] = targetDateStr.split('-').map(Number);
+      const t1 = Date.UTC(y1, m1 - 1, d1);
+      const t2 = Date.UTC(y2, m2 - 1, d2);
+      return Math.round((t2 - t1) / (1000 * 60 * 60 * 24));
+    }
+
+    function uid(prefix = 'id') {
+      return `${prefix}_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+    }
+
+    function showToast(message, type = 'success') {
+      const container = document.getElementById('toast-container');
+      const el = document.createElement('div');
+      const colorClass =
+        type === 'error'
+          ? 'bg-red-700 text-white'
+          : type === 'warning'
+          ? 'bg-amber-600 text-white'
+          : 'bg-slate-900 text-white';
+      el.className = `${colorClass} px-4 py-3 rounded-xl shadow-lg text-sm font-bold text-center transition-all duration-300`;
+      el.textContent = message;
+      container.appendChild(el);
+      setTimeout(() => {
+        el.style.opacity = '0';
+        setTimeout(() => el.remove(), 300);
+      }, 2800);
+    }
+
+    let confirmCallback = null;
+    function openConfirmModal({ title, message, okText = '확인', okClass = 'bg-red-600 hover:bg-red-700', showCancel = true, icon = '⚠️', onConfirm }) {
+      document.getElementById('confirm-title').textContent = title;
+      document.getElementById('confirm-message').textContent = message;
+      document.getElementById('confirm-icon').textContent = icon;
+      const okBtn = document.getElementById('confirm-ok-btn');
+      okBtn.textContent = okText;
+      okBtn.className = `flex-1 py-3 rounded-xl text-white font-bold text-sm ${okClass}`;
+      document.getElementById('confirm-cancel-btn').style.display = showCancel ? 'block' : 'none';
+      confirmCallback = onConfirm || null;
+      okBtn.onclick = () => {
+        const cb = confirmCallback;
+        closeConfirmModal();
+        if (cb) cb();
+      };
+      document.getElementById('modal-confirm').classList.remove('hidden');
+    }
+
+    function closeConfirmModal() {
+      document.getElementById('modal-confirm').classList.add('hidden');
+      confirmCallback = null;
+    }
+
+    // =========================================================================
+    // 2. 초기 샘플 데이터 (현실적인 가상 한우 10두)
+    // =========================================================================
+    function createInitialData() {
+      const today = getTodayKst();
+      return {
+        animals: [
+          { id: 'a1', ear_tag_no: '002-1101-2301', alias: '햇살이', species: '소', breed: '한우', sex: '암', birth_date: '2022-04-12', status: '사육중', current_zone: '기타', origin_type: '자가생산', dam_id: null, breeding_phase: '분만임박' },
+          { id: 'a2', ear_tag_no: '002-1101-2302', alias: '돌쇠', species: '소', breed: '한우', sex: '거세', birth_date: '2023-01-18', status: '사육중', current_zone: '운동장', origin_type: '자가생산', dam_id: null, breeding_phase: '비육' },
+          { id: 'a3', ear_tag_no: '002-1101-2303', alias: '봄이', species: '소', breed: '한우', sex: '암', birth_date: '2021-11-05', status: '사육중', current_zone: '기타', origin_type: '구매입식', dam_id: null, breeding_phase: '분만임박' },
+          { id: 'a4', ear_tag_no: '002-1101-2304', alias: '태풍이', species: '소', breed: '한우', sex: '거세', birth_date: '2023-05-22', status: '사육중', current_zone: '운동장', origin_type: '자가생산', dam_id: null, breeding_phase: '비육' },
+          { id: 'a5', ear_tag_no: '002-1101-2305', alias: '구름이', species: '소', breed: '한우', sex: '암', birth_date: '2022-08-30', status: '사육중', current_zone: '운동장', origin_type: '자가생산', dam_id: null, breeding_phase: '임신감정대기' },
+          { id: 'a6', ear_tag_no: '002-1101-2306', alias: '황금이', species: '소', breed: '한우', sex: '암', birth_date: '2023-03-14', status: '사육중', current_zone: '운동장', origin_type: '구매입식', dam_id: null, breeding_phase: '재발정관찰' },
+          { id: 'a7', ear_tag_no: '002-1101-2307', alias: '꽃님이', species: '소', breed: '한우', sex: '암', birth_date: '2021-09-20', status: '사육중', current_zone: '건유칸', origin_type: '자가생산', dam_id: null, breeding_phase: '건유권장' },
+          { id: 'a8', ear_tag_no: '002-1101-2308', alias: '장군이', species: '소', breed: '한우', sex: '수', birth_date: '2024-02-10', status: '사육중', current_zone: '기타', origin_type: '자가생산', dam_id: 'a3', breeding_phase: '육성' },
+          { id: 'a9', ear_tag_no: '002-1101-2309', alias: '보람이', species: '소', breed: '한우', sex: '암', birth_date: '2022-06-03', status: '사육중', current_zone: '운동장', origin_type: '자가생산', dam_id: null, breeding_phase: '분만후관찰' },
+          { id: 'a10', ear_tag_no: '002-1101-2310', alias: '대박이', species: '소', breed: '한우', sex: '거세', birth_date: '2022-02-28', status: '출하', current_zone: '기타', origin_type: '구매입식', dam_id: null, breeding_phase: '출하완료' },
+        ],
+        health_logs: [
+          { id: 'h1', animal_id: 'a2', event_date: addDays(today, -3), category: '진료·투약', purpose: '호흡기 치료', drug_name: '플로르페니콜', dosage: '15mL', withdrawal_end_date: addDays(today, 11), vet: '김수의사', next_due_date: '', cost: 45000, notes: '휴약기간 보류 중' },
+          { id: 'h2', animal_id: 'a1', event_date: addDays(today, -20), category: '백신', purpose: '송아지 설사 예방 백신', drug_name: '로타·코로나 백신', dosage: '2mL', withdrawal_end_date: '', vet: '김수의사', next_due_date: '', cost: 12000, notes: '분만 전 접종 완료' },
+        ],
+        breeding_logs: [
+          { id: 'b1', animal_id: 'a1', event_date: addDays(today, -280), event_type: '인공수정/교배', sire_ref: 'KPN1416', result: '수태', expected_date: addDays(today, 3), status: 'pending', notes: '분만 임박' },
+          { id: 'b2', animal_id: 'a3', event_date: addDays(today, -277), event_type: '인공수정/교배', sire_ref: 'KPN1502', result: '수태', expected_date: addDays(today, 6), status: 'pending', notes: '초산 예정' },
+          { id: 'b3', animal_id: 'a5', event_date: addDays(today, -32), event_type: '인공수정/교배', sire_ref: 'KPN1380', result: '감정대기', expected_date: addDays(today, 2), status: 'pending', notes: '임신감정 예정' },
+          { id: 'b4', animal_id: 'a6', event_date: addDays(today, -21), event_type: '인공수정/교배', sire_ref: 'KPN1441', result: '공태', expected_date: today, status: 'pending', notes: '공태 판정 → 재발정 관찰 대상' },
+          { id: 'b5', animal_id: 'a7', event_date: addDays(today, -225), event_type: '인공수정/교배', sire_ref: 'KPN1416', result: '수태', expected_date: addDays(today, 58), status: 'pending', notes: '분만 예정일 약 60일 전 건유 권장' },
+          { id: 'b6', animal_id: 'a9', event_date: addDays(today, -38), event_type: '분만', sire_ref: 'KPN1502', result: '정상', expected_date: '', status: 'done', notes: '분만 후 공태/초발정 관찰 중' },
+        ],
+        growth_logs: [
+          { id: 'g1', animal_id: 'a1', measured_date: addDays(today, -5), weight_kg: 540, bcs: 3.5, feed_group: '분만전', daily_intake_kg: 9.0, notes: '' },
+          { id: 'g2', animal_id: 'a2', measured_date: addDays(today, -4), weight_kg: 685, bcs: 4.0, feed_group: '비육후기', daily_intake_kg: 11.2, notes: '' },
+        ],
+        movement_logs: [
+          { id: 'm1', animal_id: 'a10', event_date: addDays(today, -20), event_type: '출하', from_loc: 'B동 1번방', to_loc: '공판장', amount: 8950000, cert_no: 'M-01', reason: '정기출하', notes: '' },
+        ],
+      };
+    }
+
+    // =========================================================================
+    // 3. 상태 관리 & 번식 지표 계산
+    // =========================================================================
+    let db = loadData();
+    let currentAnimalId = null;
+    let currentKpiFilter = 'all';
+    let currentDdayFilter = 'all';
+    let activeBreedingAction = { animalId: null, actionType: null };
+
+    // 달력 & 전체 기록 목록 상태
+    const _initToday = getTodayKst().split('-').map(Number);
+    let calendarYear = _initToday[0];
+    let calendarMonth = _initToday[1]; // 1~12
+    let selectedCalendarDate = getTodayKst();
+    let currentHistoryFilter = 'all';
+
+    // 일괄 업로드 상태
+    let rawParsedImportRows = [];
+    let validatedImportRows = [];
+    let batchFilterActive = false;
+    let lastBatchSnapshot = null; // { previousDb, batchAnimalIds, importedAt, count }
+
+    function loadData() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (!raw) {
+          const init = createInitialData();
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(init));
+          return init;
+        }
+        return JSON.parse(raw);
+      } catch {
+        return createInitialData();
+      }
+    }
+
+    function saveData() {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(db));
+      scheduleSupabasePush();
+    }
+
+    // =========================================================================
+    // Supabase 클라우드 실시간 동기화
+    // =========================================================================
+    function getSupabaseConfig() {
+      try {
+        return JSON.parse(localStorage.getItem(SUPABASE_CONFIG_KEY) || 'null');
+      } catch {
+        return null;
+      }
+    }
+
+    function updateCloudStatusUi(connected, text) {
+      const dot = document.getElementById('cloud-status-dot');
+      const banner = document.getElementById('supabase-status-banner');
+      if (dot) {
+        dot.className = connected
+          ? 'w-2 h-2 rounded-full bg-emerald-400'
+          : 'w-2 h-2 rounded-full bg-slate-300';
+      }
+      if (banner) {
+        banner.className = connected
+          ? 'p-3 rounded-xl bg-emerald-50 text-emerald-800 border border-emerald-200 text-xs font-bold'
+          : 'p-3 rounded-xl bg-slate-100 text-slate-700 text-xs font-bold';
+        banner.textContent = text || (connected ? '현재 상태: Supabase 클라우드 연결됨 (자동 저장 활성)' : '현재 상태: 로컬 저장소(이 기기)만 사용 중');
+      }
+    }
+
+    function initSupabaseClient() {
+      const cfg = getSupabaseConfig();
+      if (!cfg || !cfg.url || !cfg.key || !window.supabase) {
+        sbClient = null;
+        updateCloudStatusUi(false);
+        return false;
+      }
+      try {
+        sbClient = window.supabase.createClient(cfg.url, cfg.key);
+        updateCloudStatusUi(true);
+        return true;
+      } catch {
+        sbClient = null;
+        updateCloudStatusUi(false, '연결 오류: URL 또는 Key를 확인해 주세요.');
+        return false;
+      }
+    }
+
+    function openSupabaseModal() {
+      const cfg = getSupabaseConfig();
+      document.getElementById('sb-url-input').value = cfg?.url || '';
+      document.getElementById('sb-key-input').value = cfg?.key || '';
+      updateCloudStatusUi(Boolean(sbClient));
+      document.getElementById('modal-supabase').classList.remove('hidden');
+    }
+
+    function closeSupabaseModal() {
+      document.getElementById('modal-supabase').classList.add('hidden');
+    }
+
+    async function saveAndConnectSupabase() {
+      const url = document.getElementById('sb-url-input').value.trim();
+      const key = document.getElementById('sb-key-input').value.trim();
+      if (!url || !key) {
+        showToast('Project URL과 anon key를 모두 입력해 주세요.', 'error');
+        return;
+      }
+      localStorage.setItem(SUPABASE_CONFIG_KEY, JSON.stringify({ url, key }));
+      if (initSupabaseClient()) {
+        showToast('Supabase에 연결되었습니다!');
+        await pullFromSupabase(true);
+      } else {
+        showToast('연결에 실패했습니다. 입력 값을 확인해 주세요.', 'error');
+      }
+    }
+
+    function disconnectSupabase() {
+      localStorage.removeItem(SUPABASE_CONFIG_KEY);
+      sbClient = null;
+      updateCloudStatusUi(false);
+      showToast('클라우드 연결이 해제되었습니다. (로컬 저장 유지)');
+    }
+
+    function scheduleSupabasePush() {
+      if (!sbClient) return;
+      clearTimeout(sbSyncTimer);
+      sbSyncTimer = setTimeout(() => {
+        pushToSupabase(false);
+      }, 600);
+    }
+
+    async function pushToSupabase(notify = false) {
+      if (!sbClient) {
+        if (notify) showToast('먼저 Supabase를 연결해 주세요.', 'warning');
+        return;
+      }
+      try {
+        const { error } = await sbClient
+          .from('ranch_state')
+          .upsert({ id: 'main', payload: db, updated_at: new Date().toISOString() });
+        if (error) throw error;
+        updateCloudStatusUi(true, '현재 상태: 클라우드 저장 완료 (자동 동기화 활성)');
+        if (notify) showToast('현재 데이터를 클라우드에 올렸습니다.');
+      } catch (err) {
+        updateCloudStatusUi(false, '저장 실패: 테이블(ranch_state)과 키를 확인해 주세요.');
+        if (notify) showToast('클라우드 업로드에 실패했습니다.', 'error');
+      }
+    }
+
+    async function pullFromSupabase(notify = false) {
+      if (!sbClient) {
+        if (notify) showToast('먼저 Supabase를 연결해 주세요.', 'warning');
+        return;
+      }
+      try {
+        const { data, error } = await sbClient
+          .from('ranch_state')
+          .select('payload')
+          .eq('id', 'main')
+          .single();
+        if (error) throw error;
+        if (data && data.payload && Array.isArray(data.payload.animals)) {
+          if (data.payload.animals.length > 0 || !notify) {
+            db = {
+              animals: data.payload.animals || [],
+              health_logs: data.payload.health_logs || [],
+              breeding_logs: data.payload.breeding_logs || [],
+              growth_logs: data.payload.growth_logs || [],
+              movement_logs: data.payload.movement_logs || [],
+            };
+            localStorage.setItem(STORAGE_KEY, JSON.stringify(db));
+            renderDashboard();
+            updateCloudStatusUi(true, '현재 상태: 클라우드 동기화 완료');
+            if (notify) showToast('클라우드에서 최신 데이터를 불러왔습니다.');
+          } else if (notify) {
+            showToast('클라우드가 비어 있습니다. [현재 데이터 올리기]를 눌러 주세요.', 'warning');
+          }
+        }
+      } catch (err) {
+        updateCloudStatusUi(false, '불러오기 실패: 테이블(ranch_state)과 키를 확인해 주세요.');
+        if (notify) showToast('클라우드 데이터를 불러오지 못했습니다.', 'error');
+      }
+    }
+
+    function navigateHome() {
+      currentKpiFilter = 'all';
+      currentDdayFilter = 'all';
+      batchFilterActive = false;
+      document.getElementById('search-input').value = '';
+      document.getElementById('zone-filter').value = 'all';
+      setDdayFilter('all');
+      syncBatchActionButtons();
+    }
+
+    function openAddAnimalModal() {
+      document.getElementById('modal-add-animal').classList.remove('hidden');
+    }
+
+    function closeAddAnimalModal() {
+      document.getElementById('modal-add-animal').classList.add('hidden');
+    }
+
+    function handleAddAnimalSubmit(e) {
+      e.preventDefault();
+      const fd = new FormData(e.target);
+      const earTag = String(fd.get('ear_tag_no') || '').trim();
+      if (!earTag) {
+        showToast('이표번호를 입력해 주세요.', 'error');
+        return;
+      }
+      if (db.animals.some((a) => a.ear_tag_no === earTag)) {
+        showToast('이미 등록된 이표번호입니다.', 'warning');
+        return;
+      }
+      db.animals.push({
+        id: uid('a'),
+        ear_tag_no: earTag,
+        alias: String(fd.get('alias') || '').trim(),
+        species: '소',
+        breed: '한우',
+        sex: String(fd.get('sex') || '암'),
+        birth_date: String(fd.get('birth_date') || ''),
+        status: '사육중',
+        current_zone: String(fd.get('current_zone') || 'A동 1번방').trim() || 'A동 1번방',
+        origin_type: String(fd.get('origin_type') || '자가생산'),
+        dam_id: null,
+        breeding_phase: '신규등록',
+      });
+      saveData();
+      e.target.reset();
+      closeAddAnimalModal();
+      renderDashboard();
+      showToast(`${earTag} 개체가 등록되었습니다.`);
+    }
+
+    function getAnimalMetrics(animalId) {
+      const animal = db.animals.find((a) => a.id === animalId);
+      const today = getTodayKst();
+
+      // 건강 휴약기간
+      const activeWithdrawals = db.health_logs
+        .filter((h) => h.animal_id === animalId && h.withdrawal_end_date && diffDaysFromToday(h.withdrawal_end_date) >= 0)
+        .sort((a, b) => b.withdrawal_end_date.localeCompare(a.withdrawal_end_date));
+      const activeWithdrawal = activeWithdrawals[0] || null;
+      const withdrawalDaysLeft = activeWithdrawal ? diffDaysFromToday(activeWithdrawal.withdrawal_end_date) : null;
+
+      // 번식 이력
+      const logs = db.breeding_logs
+        .filter((b) => b.animal_id === animalId)
+        .sort((a, b) => b.event_date.localeCompare(a.event_date));
+
+      const pendingExpected = logs
+        .filter((b) => b.status !== 'done' && b.expected_date)
+        .map((b) => ({ ...b, daysLeft: diffDaysFromToday(b.expected_date) }))
+        .sort((a, b) => a.daysLeft - b.daysLeft);
+
+      const latestInsem = logs.find((b) => b.event_type === '인공수정/교배') || null;
+      const latestPregCheck = logs.find((b) => b.event_type === '임신감정') || null;
+      const latestCalving = logs.find((b) => b.event_type === '분만') || null;
+      const latestDry = logs.find((b) => b.event_type === '건유') || null;
+      const latestHeat = logs.find((b) => b.event_type === '발정') || null;
+
+      const pregnantPending = pendingExpected.find((b) => b.result === '수태') || null;
+      const calvingDueSoon = pregnantPending && pregnantPending.daysLeft >= -7 && pregnantPending.daysLeft <= 7 ? pregnantPending : null;
+
+      // 임신감정 예정: 수정 후 30일 이상 경과했고 미감정/감정대기인 경우 또는 pending 감정 예정
+      const daysSinceInsem = latestInsem ? Math.round((Date.parse(today) - Date.parse(latestInsem.event_date)) / 86400000) : null;
+      const isPregCheckDue =
+        animal?.sex === '암' &&
+        animal?.status === '사육중' &&
+        latestInsem &&
+        (!latestCalving || latestCalving.event_date < latestInsem.event_date) &&
+        (!latestPregCheck || latestPregCheck.event_date < latestInsem.event_date) &&
+        daysSinceInsem >= 28;
+
+      // 발정·재발정 관찰: 수정 후 18~24일 또는 공태 판정 후 미재수정
+      const isHeatWatch =
+        animal?.sex === '암' &&
+        animal?.status === '사육중' &&
+        ((daysSinceInsem !== null && daysSinceInsem >= 18 && daysSinceInsem <= 24 && (!latestPregCheck || latestPregCheck.event_date < latestInsem.event_date)) ||
+          (latestPregCheck && latestPregCheck.result === '공태' && (!latestInsem || latestInsem.event_date < latestPregCheck.event_date)));
+
+      // 건유 권장 배지: 수태 상태이고 분만 예정일이 약 60일(50~70일) 이내인데 아직 건유 기록이 없음
+      const isDryRecommended =
+        pregnantPending &&
+        pregnantPending.daysLeft >= 0 &&
+        pregnantPending.daysLeft <= 70 &&
+        (!latestDry || (latestCalving && latestDry.event_date < latestCalving.event_date));
+
+      // 분만 후 공태/초발정 관찰
+      const daysSinceCalving = latestCalving ? Math.round((Date.parse(today) - Date.parse(latestCalving.event_date)) / 86400000) : null;
+      const isPostpartumWatch =
+        animal?.sex === '암' &&
+        animal?.status === '사육중' &&
+        latestCalving &&
+        daysSinceCalving >= 0 &&
+        (!latestInsem || latestInsem.event_date < latestCalving.event_date);
+
+      const primarySchedule = calvingDueSoon || pregnantPending || pendingExpected[0] || null;
+
+      let priority = 5;
+      if (calvingDueSoon) priority = 0;
+      else if (isPregCheckDue) priority = 1;
+      else if (isHeatWatch) priority = 2;
+      else if (isDryRecommended || isPostpartumWatch) priority = 3;
+      else if (activeWithdrawal) priority = 4;
+
+      return {
+        activeWithdrawal,
+        withdrawalDaysLeft,
+        logs,
+        latestInsem,
+        daysSinceInsem,
+        latestCalving,
+        daysSinceCalving,
+        pregnantPending,
+        calvingDueSoon,
+        isPregCheckDue,
+        isHeatWatch,
+        isDryRecommended,
+        isPostpartumWatch,
+        primarySchedule,
+        priority,
+      };
+    }
+
+    // =========================================================================
+    // 4. KPI · 캘린더/D-day 보드 렌더링
+    // =========================================================================
+    function setKpiFilter(mode) {
+      currentKpiFilter = currentKpiFilter === mode ? 'all' : mode;
+      renderDashboard();
+    }
+
+    function setDdayFilter(mode) {
+      currentDdayFilter = mode;
+      document.querySelectorAll('.dday-pill').forEach((btn) => {
+        if (btn.dataset.dday === mode) {
+          btn.className = 'dday-pill px-3.5 py-2 rounded-xl text-sm font-bold bg-slate-900 text-white shrink-0';
+        } else {
+          btn.className = 'dday-pill px-3.5 py-2 rounded-xl text-sm font-bold bg-slate-100 text-slate-700 shrink-0';
+        }
+      });
+      renderDashboard();
+    }
+
+    function updateZoneFilterOptions() {
+      const select = document.getElementById('zone-filter');
+      const currentVal = select.value;
+      const fixedZones = ['운동장', '건유칸', '기타'];
+      select.innerHTML = `<option value="all">모든 구역</option>` + fixedZones.map((z) => `<option value="${z}">${z}</option>`).join('');
+      if (currentVal === 'all' || fixedZones.includes(currentVal)) {
+        select.value = currentVal;
+      } else {
+        select.value = 'all';
+      }
+    }
+
+    function normalizeZoneGroup(zone) {
+      if (zone === '운동장') return '운동장';
+      if (zone === '건유칸' || (zone && zone.includes('건유'))) return '건유칸';
+      return '기타';
+    }
+
+    function renderDashboard() {
+      updateZoneFilterOptions();
+
+      const activeFemales = db.animals.filter((a) => a.status === '사육중' && a.sex === '암');
+      const enriched = db.animals.map((animal) => ({ animal, metrics: getAnimalMetrics(animal.id) }));
+
+      let calvingCount = 0;
+      let pregCount = 0;
+      let heatCount = 0;
+      let dryPostCount = 0;
+
+      activeFemales.forEach(({ id }) => {
+        const m = getAnimalMetrics(id);
+        if (m.calvingDueSoon) calvingCount++;
+        if (m.isPregCheckDue) pregCount++;
+        if (m.isHeatWatch) heatCount++;
+        if (m.isDryRecommended || m.isPostpartumWatch) dryPostCount++;
+      });
+
+      document.getElementById('kpi-calving-count').textContent = calvingCount;
+      document.getElementById('kpi-preg-count').textContent = pregCount;
+      document.getElementById('kpi-heat-count').textContent = heatCount;
+      document.getElementById('kpi-dry-count').textContent = dryPostCount;
+
+      const query = document.getElementById('search-input').value.trim().toLowerCase();
+      const zone = document.getElementById('zone-filter').value;
+
+      const kpiLabels = {
+        all: '전체 번식 보드',
+        calving: '분만 임박 (±7일)',
+        preg_check: '임신감정 예정',
+        heat_watch: '발정·재발정 관찰',
+        dry_postpartum: '건유·분만 후 관찰',
+      };
+      document.getElementById('active-filter-summary').textContent = `필터: ${kpiLabels[currentKpiFilter]} · D-day: ${currentDdayFilter}`;
+
+      const filtered = enriched
+        .filter(({ animal, metrics }) => {
+          if (animal.status !== '사육중') return false;
+          if (zone !== 'all' && normalizeZoneGroup(animal.current_zone) !== zone) return false;
+          if (query) {
+            const hay = `${animal.ear_tag_no} ${animal.alias || ''} ${animal.current_zone || ''}`.toLowerCase();
+            if (!hay.includes(query)) return false;
+          }
+          if (currentKpiFilter === 'calving' && !metrics.calvingDueSoon) return false;
+          if (currentKpiFilter === 'preg_check' && !metrics.isPregCheckDue) return false;
+          if (currentKpiFilter === 'heat_watch' && !metrics.isHeatWatch) return false;
+          if (currentKpiFilter === 'dry_postpartum' && !metrics.isDryRecommended && !metrics.isPostpartumWatch) return false;
+          if (batchFilterActive && (!lastBatchSnapshot || !lastBatchSnapshot.batchAnimalIds.includes(animal.id))) return false;
+
+          const d = metrics.primarySchedule ? metrics.primarySchedule.daysLeft : null;
+          if (currentDdayFilter === 'today' && d !== 0) return false;
+          if (currentDdayFilter === '7days' && (d === null || d < 0 || d > 7)) return false;
+          if (currentDdayFilter === 'overdue' && (d === null || d >= 0)) return false;
+
+          return true;
+        })
+        .sort((a, b) => {
+          if (a.metrics.priority !== b.metrics.priority) return a.metrics.priority - b.metrics.priority;
+          return a.animal.ear_tag_no.localeCompare(b.animal.ear_tag_no);
+        });
+
+      document.getElementById('filtered-count').textContent = filtered.length;
+      const container = document.getElementById('animal-list-container');
+
+      if (filtered.length === 0) {
+        container.innerHTML = `<div class="md:col-span-2 bg-white rounded-2xl border border-slate-200 p-10 text-center text-slate-500 font-bold">조건에 맞는 개체가 없습니다.</div>`;
+        return;
+      }
+
+      container.innerHTML = filtered
+        .map(({ animal, metrics }) => {
+          const badges = [];
+          if (metrics.calvingDueSoon) {
+            const d = metrics.calvingDueSoon.daysLeft;
+            badges.push(`<span class="px-2.5 py-1 rounded-lg text-xs font-extrabold bg-amber-500 text-white">⏰ 분만 임박 ${d === 0 ? 'D-Day' : d > 0 ? `D-${d}` : `D+${Math.abs(d)}`}</span>`);
+          }
+          if (metrics.isPregCheckDue) badges.push(`<span class="px-2.5 py-1 rounded-lg text-xs font-extrabold bg-sky-600 text-white">🩺 임신감정 예정</span>`);
+          if (metrics.isHeatWatch) badges.push(`<span class="px-2.5 py-1 rounded-lg text-xs font-extrabold bg-rose-600 text-white">🔥 재발정 관찰</span>`);
+          if (metrics.isDryRecommended) badges.push(`<span class="px-2.5 py-1 rounded-lg text-xs font-extrabold bg-brand-700 text-white">🍼 건유 권장 (~60일전)</span>`);
+          if (metrics.isPostpartumWatch) badges.push(`<span class="px-2.5 py-1 rounded-lg text-xs font-extrabold bg-purple-600 text-white">📋 분만 후 관찰 (${metrics.daysSinceCalving}일차)</span>`);
+          if (metrics.activeWithdrawal) badges.push(`<span class="px-2.5 py-1 rounded-lg text-xs font-extrabold bg-red-100 text-red-700 border border-red-300">⛔ 휴약 D-${metrics.withdrawalDaysLeft}</span>`);
+
+          const scheduleText = metrics.primarySchedule
+            ? `예정일 ${metrics.primarySchedule.expected_date} (${metrics.primarySchedule.daysLeft === 0 ? 'D-Day' : metrics.primarySchedule.daysLeft > 0 ? `D-${metrics.primarySchedule.daysLeft}` : `D+${Math.abs(metrics.primarySchedule.daysLeft)} 지연`})`
+            : metrics.latestInsem
+            ? `최근 수정 ${metrics.latestInsem.event_date} (${metrics.daysSinceInsem}일차)`
+            : '번식 대기';
+
+          return `
+            <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm space-y-3">
+              <div class="flex items-start justify-between gap-2 cursor-pointer" onclick="openAnimalDrawer('${animal.id}')">
+                <div class="min-w-0">
+                  <div class="flex flex-wrap items-center gap-2">
+                    <span class="text-lg font-extrabold text-slate-900">${animal.ear_tag_no}</span>
+                    ${animal.alias ? `<span class="text-base font-bold text-brand-700">${animal.alias}</span>` : ''}
+                    <span class="px-2 py-0.5 rounded-full text-xs font-bold bg-slate-100 text-slate-700">${animal.current_zone}</span>
+                    <span class="text-xs font-semibold text-slate-500">${animal.sex}</span>
+                  </div>
+                  <p class="text-xs font-semibold text-slate-600 mt-1">${scheduleText}</p>
+                </div>
+                <span class="text-xs font-bold text-brand-700 underline shrink-0">상세 ›</span>
+              </div>
+
+              ${badges.length ? `<div class="flex flex-wrap gap-1.5">${badges.join('')}</div>` : ''}
+
+              <!-- 원클릭 번식 액션 버튼 -->
+              <div class="grid grid-cols-5 gap-1.5 pt-2 border-t border-slate-100 text-xs font-extrabold">
+                <button onclick="openBreedingActionModal('${animal.id}','heat')" class="py-2 rounded-xl bg-rose-50 text-rose-700 hover:bg-rose-100">발정</button>
+                <button onclick="openBreedingActionModal('${animal.id}','insemination')" class="py-2 rounded-xl bg-sky-50 text-sky-700 hover:bg-sky-100">수정</button>
+                <button onclick="openBreedingActionModal('${animal.id}','preg_check')" class="py-2 rounded-xl bg-indigo-50 text-indigo-700 hover:bg-indigo-100">감정</button>
+                <button onclick="openBreedingActionModal('${animal.id}','dry_off')" class="py-2 rounded-xl bg-brand-50 text-brand-800 hover:bg-brand-100">건유</button>
+                <button onclick="openBreedingActionModal('${animal.id}','calving')" class="py-2 rounded-xl bg-amber-500 text-white hover:bg-amber-600">분만</button>
+              </div>
+            </div>
+          `;
+        })
+        .join('');
+
+      renderCalendar();
+      renderHistoryList();
+    }
+
+    // =========================================================================
+    // 4-2. 번식·분만 자동 달력 & 전체 기록 목록
+    // =========================================================================
+    function collectAllEvents() {
+      const animalMap = new Map(db.animals.map((a) => [a.id, a]));
+      const events = [];
+
+      db.breeding_logs.forEach((b) => {
+        const a = animalMap.get(b.animal_id);
+        const tag = a ? `${a.ear_tag_no}${a.alias ? ` (${a.alias})` : ''}` : '삭제된 개체';
+        let colorClass = 'bg-sky-100 text-sky-800';
+        if (b.event_type === '분만') colorClass = 'bg-amber-100 text-amber-800';
+        else if (b.event_type === '발정') colorClass = 'bg-rose-100 text-rose-800';
+        else if (b.event_type === '건유') colorClass = 'bg-brand-100 text-brand-800';
+
+        events.push({
+          date: b.event_date,
+          type: 'breeding',
+          animal_id: b.animal_id,
+          tag,
+          label: b.event_type,
+          detail: `${b.result || '-'}${b.sire_ref ? ` · ${b.sire_ref}` : ''}${b.notes ? ` · ${b.notes}` : ''}`,
+          colorClass,
+        });
+
+        if (b.expected_date && b.status !== 'done') {
+          const isCalving = b.result === '수태' || b.event_type === '인공수정/교배';
+          events.push({
+            date: b.expected_date,
+            type: 'breeding',
+            animal_id: b.animal_id,
+            tag,
+            label: isCalving ? '분만예정' : `${b.event_type} 예정`,
+            detail: b.notes || '자동 계산된 예정일',
+            colorClass: isCalving ? 'bg-amber-500 text-white' : 'bg-sky-100 text-sky-800',
+          });
+        }
+      });
+
+      db.health_logs.forEach((h) => {
+        const a = animalMap.get(h.animal_id);
+        const tag = a ? `${a.ear_tag_no}${a.alias ? ` (${a.alias})` : ''}` : '삭제된 개체';
+        events.push({
+          date: h.event_date,
+          type: 'health',
+          animal_id: h.animal_id,
+          tag,
+          label: h.category || '건강/투약',
+          detail: `${h.drug_name || h.purpose || '-'}${h.notes ? ` · ${h.notes}` : ''}`,
+          colorClass: 'bg-slate-200 text-slate-800',
+        });
+        if (h.withdrawal_end_date) {
+          events.push({
+            date: h.withdrawal_end_date,
+            type: 'health',
+            animal_id: h.animal_id,
+            tag,
+            label: '휴약종료',
+            detail: `${h.drug_name || '약제'} 휴약기간 종료일`,
+            colorClass: 'bg-red-100 text-red-700',
+          });
+        }
+      });
+
+      db.movement_logs.forEach((m) => {
+        const a = animalMap.get(m.animal_id);
+        const tag = a ? `${a.ear_tag_no}${a.alias ? ` (${a.alias})` : ''}` : '삭제된 개체';
+        events.push({
+          date: m.event_date,
+          type: 'movement',
+          animal_id: m.animal_id,
+          tag,
+          label: m.event_type || '이동',
+          detail: `${m.from_loc || '-'} → ${m.to_loc || '-'}${m.reason ? ` (${m.reason})` : ''}`,
+          colorClass: 'bg-purple-100 text-purple-800',
+        });
+      });
+
+      return events.filter((ev) => !!ev.date);
+    }
+
+    function changeCalendarMonth(delta) {
+      calendarMonth += delta;
+      if (calendarMonth > 12) {
+        calendarMonth = 1;
+        calendarYear++;
+      } else if (calendarMonth < 1) {
+        calendarMonth = 12;
+        calendarYear--;
+      }
+      renderCalendar();
+    }
+
+    function goCalendarToday() {
+      const today = getTodayKst();
+      const [y, m] = today.split('-').map(Number);
+      calendarYear = y;
+      calendarMonth = m;
+      selectedCalendarDate = today;
+      renderCalendar();
+    }
+
+    function selectCalendarDate(dateStr) {
+      selectedCalendarDate = dateStr;
+      renderCalendar();
+    }
+
+    function renderCalendar() {
+      const labelEl = document.getElementById('calendar-month-label');
+      const gridEl = document.getElementById('calendar-grid');
+      if (!labelEl || !gridEl) return;
+
+      labelEl.textContent = `${calendarYear}년 ${calendarMonth}월`;
+      const today = getTodayKst();
+      const events = collectAllEvents();
+      const eventsByDate = {};
+      events.forEach((ev) => {
+        if (!eventsByDate[ev.date]) eventsByDate[ev.date] = [];
+        eventsByDate[ev.date].push(ev);
+      });
+
+      const firstDay = new Date(Date.UTC(calendarYear, calendarMonth - 1, 1)).getUTCDay();
+      const lastDate = new Date(Date.UTC(calendarYear, calendarMonth, 0)).getUTCDate();
+
+      let html = '';
+      for (let i = 0; i < firstDay; i++) {
+        html += `<div class="min-h-[64px] sm:min-h-[78px] rounded-xl bg-slate-50/60"></div>`;
+      }
+
+      for (let day = 1; day <= lastDate; day++) {
+        const mm = String(calendarMonth).padStart(2, '0');
+        const dd = String(day).padStart(2, '0');
+        const dateStr = `${calendarYear}-${mm}-${dd}`;
+        const dayEvents = eventsByDate[dateStr] || [];
+        const isToday = dateStr === today;
+        const isSelected = dateStr === selectedCalendarDate;
+
+        const cellBorder = isSelected
+          ? 'border-2 border-brand-600 bg-brand-50/40'
+          : isToday
+          ? 'border border-slate-900 bg-slate-50'
+          : 'border border-slate-200 bg-white hover:bg-slate-50';
+
+        const chips = dayEvents
+          .slice(0, 2)
+          .map(
+            (ev) =>
+              `<div class="truncate rounded px-1 py-0.5 text-[10px] font-bold ${ev.colorClass}">${ev.label}</div>`
+          )
+          .join('');
+        const moreBadge =
+          dayEvents.length > 2
+            ? `<div class="text-[10px] font-extrabold text-slate-500">+${dayEvents.length - 2}건</div>`
+            : '';
+
+        html += `
+          <button
+            type="button"
+            onclick="selectCalendarDate('${dateStr}')"
+            class="min-h-[64px] sm:min-h-[78px] rounded-xl p-1 text-left flex flex-col gap-0.5 transition ${cellBorder}"
+          >
+            <span class="text-xs font-extrabold ${isToday ? 'text-brand-800' : 'text-slate-700'}">${day}</span>
+            ${chips}
+            ${moreBadge}
+          </button>
+        `;
+      }
+
+      gridEl.innerHTML = html;
+
+      // 선택한 날짜가 속한 주(일~토) 범위 계산
+      const [sy, sm, sd] = selectedCalendarDate.split('-').map(Number);
+      const selDt = new Date(Date.UTC(sy, sm - 1, sd));
+      const dayOfWeek = selDt.getUTCDay(); // 0(일) ~ 6(토)
+      const weekStartDt = new Date(selDt);
+      weekStartDt.setUTCDate(selDt.getUTCDate() - dayOfWeek);
+      const weekEndDt = new Date(weekStartDt);
+      weekEndDt.setUTCDate(weekStartDt.getUTCDate() + 6);
+
+      const weekStartStr = weekStartDt.toISOString().slice(0, 10);
+      const weekEndStr = weekEndDt.toISOString().slice(0, 10);
+      const dayNames = ['일', '월', '화', '수', '목', '금', '토'];
+
+      const weekEvents = events
+        .filter((ev) => ev.date >= weekStartStr && ev.date <= weekEndStr)
+        .sort((a, b) => a.date.localeCompare(b.date));
+
+      document.getElementById('calendar-selected-label').textContent = `주간 일정 (${weekStartStr} ~ ${weekEndStr})`;
+      document.getElementById('calendar-selected-count').textContent = `${weekEvents.length}건`;
+      const selContainer = document.getElementById('calendar-selected-events');
+      if (weekEvents.length === 0) {
+        selContainer.innerHTML = `<p class="text-xs text-slate-500 py-3 text-center bg-slate-50 rounded-xl">이번 주(${weekStartStr} ~ ${weekEndStr})에 등록된 일정이 없습니다.</p>`;
+      } else {
+        selContainer.innerHTML = weekEvents
+          .map((ev) => {
+            const [ey, em, ed] = ev.date.split('-').map(Number);
+            const dow = dayNames[new Date(Date.UTC(ey, em - 1, ed)).getUTCDay()];
+            const isSelectedDay = ev.date === selectedCalendarDate;
+            return `
+            <div
+              onclick="openAnimalDrawer('${ev.animal_id}')"
+              class="flex items-start justify-between gap-2 p-3 rounded-xl border ${isSelectedDay ? 'border-brand-400 bg-brand-50/40' : 'border-slate-200 bg-white'} hover:bg-slate-50 cursor-pointer"
+            >
+              <div class="min-w-0">
+                <div class="flex flex-wrap items-center gap-1.5">
+                  <span class="text-[11px] font-extrabold ${isSelectedDay ? 'text-brand-800' : 'text-slate-500'}">${ev.date.slice(5)} (${dow})</span>
+                  <span class="px-2 py-0.5 rounded text-[11px] font-extrabold ${ev.colorClass}">${ev.label}</span>
+                  <span class="text-xs font-extrabold text-slate-900">${ev.tag}</span>
+                </div>
+                <p class="text-xs text-slate-600 mt-1">${ev.detail}</p>
+              </div>
+              <span class="text-xs font-bold text-brand-700 shrink-0">상세 ›</span>
+            </div>
+          `;
+          })
+          .join('');
+      }
+    }
+
+    function setHistoryFilter(mode) {
+      currentHistoryFilter = mode;
+      document.querySelectorAll('.hfilter-pill').forEach((btn) => {
+        if (btn.dataset.hfilter === mode) {
+          btn.className = 'hfilter-pill px-3 py-1.5 rounded-xl text-xs font-bold bg-slate-900 text-white';
+        } else {
+          btn.className = 'hfilter-pill px-3 py-1.5 rounded-xl text-xs font-bold bg-slate-100 text-slate-700';
+        }
+      });
+      renderHistoryList();
+    }
+
+    function renderHistoryList() {
+      const container = document.getElementById('history-list-container');
+      if (!container) return;
+      const q = (document.getElementById('history-search-input')?.value || '').trim().toLowerCase();
+
+      const items = collectAllEvents()
+        .filter((ev) => {
+          if (currentHistoryFilter !== 'all' && ev.type !== currentHistoryFilter) return false;
+          if (q) {
+            const hay = `${ev.date} ${ev.tag} ${ev.label} ${ev.detail}`.toLowerCase();
+            if (!hay.includes(q)) return false;
+          }
+          return true;
+        })
+        .sort((a, b) => b.date.localeCompare(a.date));
+
+      if (items.length === 0) {
+        container.innerHTML = `<p class="p-6 text-center text-sm text-slate-500 font-bold">표시할 기록이 없습니다.</p>`;
+        return;
+      }
+
+      container.innerHTML = items
+        .map(
+          (ev) => `
+          <div
+            onclick="openAnimalDrawer('${ev.animal_id}')"
+            class="p-3 sm:px-4 hover:bg-slate-50 cursor-pointer flex items-start justify-between gap-3"
+          >
+            <div class="min-w-0">
+              <div class="flex flex-wrap items-center gap-1.5">
+                <span class="px-2 py-0.5 rounded text-[11px] font-extrabold ${ev.colorClass}">${ev.label}</span>
+                <span class="text-sm font-extrabold text-slate-900">${ev.tag}</span>
+              </div>
+              <p class="text-xs text-slate-600 mt-1">${ev.detail}</p>
+            </div>
+            <time class="text-xs font-bold text-slate-500 shrink-0">${ev.date}</time>
+          </div>
+        `
+        )
+        .join('');
+    }
+
+    // =========================================================================
+    // 7. 소 개체목록 일괄 업로드 (양식 2종 · CSV/TSV/TXT 파싱 · 검증 · Undo)
+    // =========================================================================
+    const HEADER_ALIAS_MAP = {
+      이표번호: 'ear_tag_no', ear_tag_no: 'ear_tag_no', eartag: 'ear_tag_no', tag_no: 'ear_tag_no',
+      별칭: 'alias', 관리번호: 'alias', farm_alias: 'alias', alias: 'alias', name: 'alias',
+      축종: 'species', species: 'species',
+      품종: 'breed', breed: 'breed',
+      성별: 'sex', sex: 'sex', gender: 'sex',
+      생년월일: 'birth_date', birth_date: 'birth_date', dob: 'birth_date',
+      상태: 'status', 현재상태: 'status', status: 'status',
+      구역: 'current_zone', 현재구역: 'current_zone', 우사: 'current_zone', current_zone: 'current_zone', zone: 'current_zone',
+      입식구분: 'origin_type', origin_type: 'origin_type',
+      최근수정일: 'last_insemination_date', 수정일: 'last_insemination_date', last_insemination_date: 'last_insemination_date',
+      분만예정일: 'expected_calving_date', 분만일: 'expected_calving_date', expected_calving_date: 'expected_calving_date',
+      건유예정일: 'dry_off_date', 건유일: 'dry_off_date', dry_off_date: 'dry_off_date',
+      휴약종료일: 'withdrawal_end_date', 휴약일: 'withdrawal_end_date', withdrawal_end_date: 'withdrawal_end_date',
+      휴약약제: 'withdrawal_drug', 약제명: 'withdrawal_drug', withdrawal_drug: 'withdrawal_drug',
+      메모: 'notes', 특이사항: 'notes', notes: 'notes', memo: 'notes',
+    };
+
+    function downloadImportTemplate(kind = 'basic') {
+      const today = getTodayKst();
+      let lines = [];
+      let filename = 'cattle_import_template.csv';
+
+      if (kind === 'breeding') {
+        filename = 'cattle_with_breeding_template.csv';
+        lines = [
+          '이표번호,별칭,축종,품종,성별,생년월일,현재구역,상태,입식구분,최근수정일,분만예정일,건유예정일,휴약종료일,휴약약제,메모',
+          `002-1101-9001,새봄이,소,한우,암,2022-05-10,분만사 1번,사육중,자가생산,${addDays(today, -278)},${addDays(today, 5)},${addDays(today, -55)},,,초산 분만 임박`,
+          `002-1101-9002,나리,소,한우,암,2023-02-14,A동 1번방,사육중,구매입식,${addDays(today, -35)},${addDays(today, 248)},,,,임신감정 예정`,
+          `002-1101-9003,우람이,소,한우,거세,2023-04-01,B동 2번방,사육중,자가생산,,,,${addDays(today, 9)},옥시테트라사이클린,휴약기간 주의`,
+        ];
+      } else {
+        lines = [
+          '이표번호,별칭,축종,품종,성별,생년월일,현재구역,상태,입식구분,메모',
+          '002-1101-9101,아침이,소,한우,암,2022-03-15,A동 1번방,사육중,자가생산,신규 편입',
+          '002-1101-9102,저녁이,소,한우,암,2022-07-20,분만사 1번,사육중,구매입식,초유 관리 필요',
+          '002-1101-9103,튼튼이,소,한우,거세,2023-06-05,B동 1번방,사육중,자가생산,비육군 편입',
+        ];
+      }
+
+      const csv = '\uFEFF' + lines.map((l) => l.split(',').map((v) => `"${v.replace(/"/g, '""')}"`).join(',')).join('\n');
+      const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      a.click();
+      URL.revokeObjectURL(url);
+      showToast(`${filename} 양식이 다운로드되었습니다.`);
+    }
+
+    function parseDelimitedText(text) {
+      const clean = String(text || '').replace(/^\uFEFF/, '');
+      const firstLine = clean.split(/\r?\n/)[0] || '';
+      const tabCount = (firstLine.match(/\t/g) || []).length;
+      const commaCount = (firstLine.match(/,/g) || []).length;
+      const delimiter = tabCount > commaCount ? '\t' : ',';
+
+      const rows = [];
+      let row = [];
+      let field = '';
+      let inQuotes = false;
+
+      for (let i = 0; i < clean.length; i++) {
+        const ch = clean[i];
+        const next = clean[i + 1];
+        if (inQuotes) {
+          if (ch === '"' && next === '"') {
+            field += '"';
+            i++;
+          } else if (ch === '"') {
+            inQuotes = false;
+          } else {
+            field += ch;
+          }
+        } else if (ch === '"') {
+          inQuotes = true;
+        } else if (ch === delimiter) {
+          row.push(field.trim());
+          field = '';
+        } else if (ch === '\n' || ch === '\r') {
+          if (ch === '\r' && next === '\n') i++;
+          row.push(field.trim());
+          if (row.some((v) => v !== '')) rows.push(row);
+          row = [];
+          field = '';
+        } else {
+          field += ch;
+        }
+      }
+      if (field.trim() !== '' || row.length > 0) {
+        row.push(field.trim());
+        if (row.some((v) => v !== '')) rows.push(row);
+      }
+
+      if (rows.length < 2) return [];
+      const headers = rows[0].map((h) => {
+        const norm = h.replace(/^\uFEFF/, '').trim().toLowerCase();
+        return HEADER_ALIAS_MAP[h.trim()] || HEADER_ALIAS_MAP[norm] || norm;
+      });
+
+      return rows.slice(1).map((cols) => {
+        const obj = {};
+        headers.forEach((key, idx) => {
+          obj[key] = (cols[idx] || '').trim();
+        });
+        return obj;
+      });
+    }
+
+    function normalizeSex(val) {
+      const v = (val || '').trim().toLowerCase();
+      if (['암', 'female', 'f', 'cow'].includes(v)) return { value: '암', ok: true };
+      if (['수', 'male', 'm', 'bull'].includes(v)) return { value: '수', ok: true };
+      if (['거세', 'castrated', 'steer'].includes(v)) return { value: '거세', ok: true };
+      if (!v) return { value: '암', ok: true };
+      return { value: '암', ok: false };
+    }
+
+    function normalizeStatus(val) {
+      const v = (val || '').trim().toLowerCase();
+      if (['사육중', 'active', 'alive', ''].includes(v)) return '사육중';
+      if (['출하', 'sold', 'shipped'].includes(v)) return '출하';
+      if (['폐사', 'dead'].includes(v)) return '폐사';
+      if (['전출', 'transferred'].includes(v)) return '전출';
+      return '사육중';
+    }
+
+    function isValidDateStr(d) {
+      if (!d) return true;
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) return false;
+      const dt = new Date(d + 'T00:00:00Z');
+      return !Number.isNaN(dt.getTime()) && dt.toISOString().slice(0, 10) === d;
+    }
+
+    function handleImportDragOver(e) {
+      e.preventDefault();
+      document.getElementById('dropzone-import').classList.add('border-brand-600', 'bg-brand-50');
+    }
+
+    function handleImportDragLeave() {
+      document.getElementById('dropzone-import').classList.remove('border-brand-600', 'bg-brand-50');
+    }
+
+    function handleImportDrop(e) {
+      e.preventDefault();
+      handleImportDragLeave();
+      const file = e.dataTransfer?.files?.[0];
+      if (file) processImportFile(file);
+    }
+
+    function openImportModal() {
+      rawParsedImportRows = [];
+      validatedImportRows = [];
+      document.getElementById('csv-file-input').value = '';
+      document.getElementById('selected-import-filename').textContent = '선택된 파일 없음';
+      document.getElementById('csv-preview-area').classList.add('hidden');
+      document.getElementById('modal-import').classList.remove('hidden');
+    }
+
+    function closeImportModal() {
+      document.getElementById('modal-import').classList.add('hidden');
+    }
+
+    function processImportFile(file) {
+      document.getElementById('selected-import-filename').textContent = `선택됨: ${file.name}`;
+      const reader = new FileReader();
+      reader.onload = (ev) => {
+        rawParsedImportRows = parseDelimitedText(String(ev.target.result || ''));
+        if (rawParsedImportRows.length === 0) {
+          showToast('데이터 행이 없거나 읽을 수 없는 파일입니다.', 'error');
+          return;
+        }
+        revalidateImportPreview();
+        document.getElementById('csv-preview-area').classList.remove('hidden');
+      };
+      reader.readAsText(file, 'utf-8');
+    }
+
+    function revalidateImportPreview() {
+      if (!rawParsedImportRows.length) return;
+      const mode = document.getElementById('import-conflict-mode').value;
+      const existingTags = new Set(db.animals.map((a) => a.ear_tag_no.trim()));
+      const seenInFile = new Set();
+
+      const prevExcluded = new Set(
+        validatedImportRows.filter((r) => r.excluded).map((r) => r.rowNumber)
+      );
+
+      validatedImportRows = rawParsedImportRows.map((raw, idx) => {
+        const rowNumber = idx + 1;
+        const errors = [];
+        const earTag = (raw.ear_tag_no || '').trim();
+
+        if (!earTag) errors.push('이표번호 누락');
+        else if (seenInFile.has(earTag)) errors.push('파일 내 중복 이표번호');
+        if (earTag) seenInFile.add(earTag);
+
+        const sexNorm = normalizeSex(raw.sex);
+        if (!sexNorm.ok) errors.push(`성별 오류(${raw.sex})`);
+
+        ['birth_date', 'last_insemination_date', 'expected_calving_date', 'dry_off_date', 'withdrawal_end_date'].forEach((df) => {
+          if (raw[df] && !isValidDateStr(raw[df])) errors.push(`날짜 형식 오류(${df})`);
+        });
+
+        const isDuplicateDb = earTag && existingTags.has(earTag);
+        const willSkipDuplicate = mode === 'insert_only' && isDuplicateDb;
+        const excluded = prevExcluded.has(rowNumber);
+
+        const normalized = {
+          ear_tag_no: earTag,
+          alias: raw.alias || '',
+          species: raw.species || '소',
+          breed: raw.breed || '한우',
+          sex: sexNorm.value,
+          birth_date: raw.birth_date || '',
+          current_zone: raw.current_zone || 'A동 1번방',
+          status: normalizeStatus(raw.status),
+          origin_type: raw.origin_type || '자가생산',
+          last_insemination_date: raw.last_insemination_date || '',
+          expected_calving_date: raw.expected_calving_date || '',
+          dry_off_date: raw.dry_off_date || '',
+          withdrawal_end_date: raw.withdrawal_end_date || '',
+          withdrawal_drug: raw.withdrawal_drug || '',
+          notes: raw.notes || '',
+        };
+
+        return {
+          rowNumber,
+          normalized,
+          errors,
+          isDuplicateDb,
+          willSkipDuplicate,
+          excluded,
+        };
+      });
+
+      renderImportPreviewTable();
+    }
+
+    function toggleImportRowExclude(rowNumber) {
+      const target = validatedImportRows.find((r) => r.rowNumber === rowNumber);
+      if (!target) return;
+      target.excluded = !target.excluded;
+      renderImportPreviewTable();
+    }
+
+    function renderImportPreviewTable() {
+      const total = validatedImportRows.length;
+      const errorRows = validatedImportRows.filter((r) => r.errors.length > 0).length;
+      const skipRows = validatedImportRows.filter((r) => r.errors.length === 0 && !r.excluded && r.willSkipDuplicate).length;
+      const validRows = validatedImportRows.filter((r) => r.errors.length === 0 && !r.excluded && !r.willSkipDuplicate).length;
+
+      document.getElementById('csv-total-count').textContent = total;
+      document.getElementById('csv-valid-count').textContent = validRows;
+      document.getElementById('csv-error-count').textContent = errorRows;
+      document.getElementById('csv-skip-count').textContent = skipRows;
+      document.getElementById('btn-commit-batch-import').disabled = validRows === 0;
+      document.getElementById('btn-commit-batch-import').textContent = `바로 적용하기 (${validRows}건)`;
+
+      document.getElementById('csv-preview-tbody').innerHTML = validatedImportRows
+        .map((r) => {
+          const hasError = r.errors.length > 0;
+          const rowClass = hasError
+            ? 'bg-red-50 border-b border-red-100'
+            : r.excluded
+            ? 'bg-slate-100 text-slate-400 border-b'
+            : r.willSkipDuplicate
+            ? 'bg-amber-50/60 border-b'
+            : 'border-b';
+          const statusBadge = hasError
+            ? '<span class="px-2 py-0.5 rounded bg-red-600 text-white font-bold">오류</span>'
+            : r.excluded
+            ? '<span class="px-2 py-0.5 rounded bg-slate-400 text-white font-bold">제외됨</span>'
+            : r.willSkipDuplicate
+            ? '<span class="px-2 py-0.5 rounded bg-amber-500 text-white font-bold">중복스킵</span>'
+            : r.isDuplicateDb
+            ? '<span class="px-2 py-0.5 rounded bg-sky-600 text-white font-bold">덮어쓰기</span>'
+            : '<span class="px-2 py-0.5 rounded bg-emerald-600 text-white font-bold">신규</span>';
+
+          const breedingSummary = [
+            r.normalized.expected_calving_date && `분만예정 ${r.normalized.expected_calving_date}`,
+            r.normalized.withdrawal_end_date && `휴약 ~${r.normalized.withdrawal_end_date}`,
+          ]
+            .filter(Boolean)
+            .join(' · ') || '-';
+
+          return `
+            <tr class="${rowClass}">
+              <td class="p-2.5">${r.rowNumber}</td>
+              <td class="p-2.5"><input type="checkbox" ${r.excluded ? 'checked' : ''} onchange="toggleImportRowExclude(${r.rowNumber})" /></td>
+              <td class="p-2.5">${statusBadge}</td>
+              <td class="p-2.5 font-bold">${r.normalized.ear_tag_no || '-'}</td>
+              <td class="p-2.5">${r.normalized.alias || '-'}</td>
+              <td class="p-2.5">${r.normalized.sex} · ${r.normalized.current_zone}</td>
+              <td class="p-2.5">${breedingSummary}</td>
+              <td class="p-2.5 text-red-700 font-semibold">${r.errors.join(', ') || '-'}</td>
+            </tr>
+          `;
+        })
+        .join('');
+    }
+
+    function commitCsvImport() {
+      const mode = document.getElementById('import-conflict-mode').value;
+      const targets = validatedImportRows.filter(
+        (r) => r.errors.length === 0 && !r.excluded && !r.willSkipDuplicate
+      );
+      if (!targets.length) {
+        showToast('적용할 정상 행이 없습니다.', 'warning');
+        return;
+      }
+
+      // Undo용 스냅샷 저장
+      lastBatchSnapshot = {
+        previousDb: JSON.parse(JSON.stringify(db)),
+        batchAnimalIds: [],
+        importedAt: getTodayKst(),
+        count: targets.length,
+      };
+
+      const affectedIds = [];
+      targets.forEach(({ normalized: n }) => {
+        let animal = db.animals.find((a) => a.ear_tag_no === n.ear_tag_no);
+        if (animal && mode === 'upsert') {
+          animal.alias = n.alias || animal.alias;
+          animal.species = n.species;
+          animal.breed = n.breed;
+          animal.sex = n.sex;
+          animal.birth_date = n.birth_date || animal.birth_date;
+          animal.current_zone = n.current_zone;
+          animal.status = n.status;
+          animal.origin_type = n.origin_type;
+        } else if (!animal) {
+          animal = {
+            id: uid('a'),
+            ear_tag_no: n.ear_tag_no,
+            alias: n.alias,
+            species: n.species,
+            breed: n.breed,
+            sex: n.sex,
+            birth_date: n.birth_date,
+            status: n.status,
+            current_zone: n.current_zone,
+            origin_type: n.origin_type,
+            dam_id: null,
+            breeding_phase: '일괄등록',
+          };
+          db.animals.push(animal);
+        }
+        affectedIds.push(animal.id);
+
+        if (n.last_insemination_date || n.expected_calving_date) {
+          db.breeding_logs.push({
+            id: uid('b'),
+            animal_id: animal.id,
+            event_date: n.last_insemination_date || getTodayKst(),
+            event_type: '인공수정/교배',
+            sire_ref: '일괄등록',
+            result: n.expected_calving_date ? '수태' : '감정대기',
+            expected_date: n.expected_calving_date || (n.last_insemination_date ? addDays(n.last_insemination_date, 283) : ''),
+            status: 'pending',
+            notes: n.notes || 'CSV 일괄 업로드 반영',
+          });
+        }
+
+        if (n.dry_off_date) {
+          db.breeding_logs.push({
+            id: uid('b'),
+            animal_id: animal.id,
+            event_date: n.dry_off_date,
+            event_type: '건유',
+            sire_ref: '',
+            result: '건유예정',
+            expected_date: n.dry_off_date,
+            status: 'pending',
+            notes: 'CSV 일괄 업로드 건유일',
+          });
+        }
+
+        if (n.withdrawal_end_date) {
+          db.health_logs.push({
+            id: uid('h'),
+            animal_id: animal.id,
+            event_date: getTodayKst(),
+            category: '진료·투약',
+            purpose: '일괄등록 휴약기록',
+            drug_name: n.withdrawal_drug || '지정약제',
+            dosage: '-',
+            withdrawal_end_date: n.withdrawal_end_date,
+            vet: '-',
+            next_due_date: '',
+            cost: 0,
+            notes: n.notes || '',
+          });
+        }
+      });
+
+      lastBatchSnapshot.batchAnimalIds = affectedIds;
+      batchFilterActive = false;
+      saveData();
+      closeImportModal();
+      syncBatchActionButtons();
+      renderDashboard();
+      showToast(`${targets.length}두가 즉시 반영되었습니다. (되돌리기 가능)`);
+    }
+
+    function syncBatchActionButtons() {
+      const filterBtn = document.getElementById('btn-batch-filter');
+      const undoBtn = document.getElementById('btn-undo-batch');
+      if (lastBatchSnapshot && lastBatchSnapshot.batchAnimalIds.length > 0) {
+        filterBtn.classList.remove('hidden');
+        filterBtn.textContent = batchFilterActive
+          ? `방금 일괄 등록된 개체만 보기 (${lastBatchSnapshot.batchAnimalIds.length}두) · 해제`
+          : `방금 일괄 등록된 개체만 보기 (${lastBatchSnapshot.batchAnimalIds.length}두)`;
+        undoBtn.classList.remove('hidden');
+      } else {
+        filterBtn.classList.add('hidden');
+        undoBtn.classList.add('hidden');
+      }
+    }
+
+    function toggleBatchOnlyFilter() {
+      batchFilterActive = !batchFilterActive;
+      syncBatchActionButtons();
+      renderDashboard();
+    }
+
+    function undoLastBatchImport() {
+      if (!lastBatchSnapshot) return;
+      openConfirmModal({
+        title: '직전 일괄 업로드 되돌리기',
+        icon: '↩',
+        message: `방금 반영한 ${lastBatchSnapshot.count}건의 일괄 업로드를 취소하고 이전 상태로 복원하시겠습니까?`,
+        okText: '되돌리기',
+        okClass: 'bg-slate-900 hover:bg-slate-800',
+        onConfirm: () => {
+          db = lastBatchSnapshot.previousDb;
+          lastBatchSnapshot = null;
+          batchFilterActive = false;
+          saveData();
+          syncBatchActionButtons();
+          renderDashboard();
+          showToast('직전 일괄 업로드가 취소되고 복원되었습니다.');
+        },
+      });
+    }
+
+    function handleCsvFilePreview(e) {
+      const file = e.target.files[0];
+      if (!file) return;
+      processImportFile(file);
+    }
+
+    function openBreedingActionModal(animalId, actionType) {
+      const animal = db.animals.find((a) => a.id === animalId);
+      if (!animal) return;
+      activeBreedingAction = { animalId, actionType };
+      const today = getTodayKst();
+
+      const titles = {
+        heat: ['발정 기록', '21일 주기 다음 발정 예정일을 자동 계산합니다.'],
+        insemination: ['인공수정/교배 기록', '분만 예정일(+283일)을 자동 계산합니다.'],
+        preg_check: ['임신감정 기록', '공태 판정 시 재발정 관찰 대상으로 전환됩니다.'],
+        dry_off: ['건유 기록', '건유사 1번으로 구역이 업데이트됩니다.'],
+        calving: ['분만 기록', '이전 미완료 예정일을 정리하고 자축을 등록합니다.'],
+      };
+      const [title, subtitle] = titles[actionType] || ['번식 기록', ''];
+      document.getElementById('ba-title').textContent = `${title} · ${animal.ear_tag_no}`;
+      document.getElementById('ba-subtitle').textContent = subtitle;
+
+      const fieldsEl = document.getElementById('ba-fields');
+      const previewEl = document.getElementById('ba-preview');
+      previewEl.textContent = '';
+
+      if (actionType === 'heat') {
+        fieldsEl.innerHTML = `
+          <label class="block text-xs font-bold text-slate-700">발정일 (KST)
+            <input id="ba-date" name="event_date" type="date" value="${today}" onchange="updateHeatPreview()" class="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm" />
+          </label>
+          <input name="notes" placeholder="메모 (미약/강발정 등)" class="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm" />
+        `;
+        updateHeatPreview();
+      } else if (actionType === 'insemination') {
+        fieldsEl.innerHTML = `
+          <label class="block text-xs font-bold text-slate-700">수정일 (KST)
+            <input id="ba-date" name="event_date" type="date" value="${today}" onchange="updateInsemPreview()" class="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm" />
+          </label>
+          <input name="sire_ref" placeholder="정액번호 / 종모축 (예: KPN1416)" class="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm" />
+          <input name="notes" placeholder="메모" class="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm" />
+        `;
+        updateInsemPreview();
+      } else if (actionType === 'preg_check') {
+        fieldsEl.innerHTML = `
+          <label class="block text-xs font-bold text-slate-700">감정일 (KST)
+            <input name="event_date" type="date" value="${today}" class="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm" />
+          </label>
+          <select name="result" class="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm bg-white">
+            <option value="수태">수태</option>
+            <option value="공태">공태</option>
+            <option value="재검">재검</option>
+          </select>
+          <input name="notes" placeholder="메모" class="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm" />
+        `;
+        previewEl.textContent = '공태 선택 시 이전 수정 예정일이 완료 처리되고 재발정 관찰 대상이 됩니다.';
+      } else if (actionType === 'dry_off') {
+        fieldsEl.innerHTML = `
+          <label class="block text-xs font-bold text-slate-700">건유일 (KST)
+            <input name="event_date" type="date" value="${today}" class="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm" />
+          </label>
+          <input name="notes" placeholder="메모" class="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm" />
+        `;
+        previewEl.textContent = '저장 시 현재 구역이 건유칸으로 변경됩니다.';
+      } else {
+        fieldsEl.innerHTML = `
+          <label class="block text-xs font-bold text-slate-700">분만일 (KST)
+            <input name="event_date" type="date" value="${today}" class="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm" />
+          </label>
+          <select name="result" class="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm bg-white">
+            <option value="정상">정상</option>
+            <option value="난산">난산</option>
+            <option value="사산">사산</option>
+          </select>
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+            <input name="calf_ear_tag" placeholder="송아지 이표번호" class="rounded-xl border border-slate-300 px-3 py-2.5 text-sm" />
+            <input name="calf_alias" placeholder="송아지 별칭" class="rounded-xl border border-slate-300 px-3 py-2.5 text-sm" />
+            <select name="calf_sex" class="rounded-xl border border-slate-300 px-3 py-2.5 text-sm bg-white">
+              <option value="암">암</option>
+              <option value="수">수</option>
+            </select>
+          </div>
+          <input name="notes" placeholder="메모" class="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm" />
+        `;
+        previewEl.textContent = '사산이 아니면 송아지사 1번에 자축 개체가 자동 등록됩니다.';
+      }
+
+      document.getElementById('modal-breeding-action').classList.remove('hidden');
+    }
+
+    function updateHeatPreview() {
+      const d = document.getElementById('ba-date')?.value;
+      const el = document.getElementById('ba-preview');
+      if (d && el) el.textContent = `다음 예상 발정일 (21일 주기): ${addDays(d, 21)}`;
+    }
+
+    function updateInsemPreview() {
+      const d = document.getElementById('ba-date')?.value;
+      const el = document.getElementById('ba-preview');
+      if (d && el) el.textContent = `자동 계산 분만 예정일 (+283일): ${addDays(d, 283)}`;
+    }
+
+    function closeBreedingActionModal() {
+      document.getElementById('modal-breeding-action').classList.add('hidden');
+      activeBreedingAction = { animalId: null, actionType: null };
+    }
+
+    function handleBreedingActionSubmit(e) {
+      e.preventDefault();
+      const { animalId, actionType } = activeBreedingAction;
+      const animal = db.animals.find((a) => a.id === animalId);
+      if (!animal) return;
+      const fd = new FormData(e.target);
+      const data = Object.fromEntries(fd.entries());
+
+      if (actionType === 'heat') {
+        db.breeding_logs.push({
+          id: uid('b'),
+          animal_id: animalId,
+          event_date: data.event_date,
+          event_type: '발정',
+          sire_ref: '',
+          result: '발정확인',
+          expected_date: addDays(data.event_date, 21),
+          status: 'pending',
+          notes: data.notes || '21일 주기 자동 계산',
+        });
+        showToast('발정 기록 및 21일 주기 예정일이 반영되었습니다.');
+      } else if (actionType === 'insemination') {
+        db.breeding_logs.push({
+          id: uid('b'),
+          animal_id: animalId,
+          event_date: data.event_date,
+          event_type: '인공수정/교배',
+          sire_ref: data.sire_ref.trim(),
+          result: '감정대기',
+          expected_date: addDays(data.event_date, 283),
+          status: 'pending',
+          notes: data.notes || '',
+        });
+        showToast(`수정 기록 완료! 분만 예정일(${addDays(data.event_date, 283)})이 계산되었습니다.`);
+      } else if (actionType === 'preg_check') {
+        const pendingInsem = db.breeding_logs.find(
+          (b) => b.animal_id === animalId && b.event_type === '인공수정/교배' && b.status !== 'done'
+        );
+        if (data.result === '공태' && pendingInsem) {
+          pendingInsem.status = 'done';
+          pendingInsem.result = '공태';
+        }
+        db.breeding_logs.push({
+          id: uid('b'),
+          animal_id: animalId,
+          event_date: data.event_date,
+          event_type: '임신감정',
+          sire_ref: pendingInsem?.sire_ref || '',
+          result: data.result,
+          expected_date: data.result === '수태' ? pendingInsem?.expected_date || '' : '',
+          status: data.result === '재검' ? 'pending' : 'done',
+          notes: data.notes || '',
+        });
+        showToast(data.result === '공태' ? '공태 판정 → 재발정 관찰 대상으로 전환되었습니다.' : '임신감정 결과가 저장되었습니다.');
+      } else if (actionType === 'dry_off') {
+        db.breeding_logs.push({
+          id: uid('b'),
+          animal_id: animalId,
+          event_date: data.event_date,
+          event_type: '건유',
+          sire_ref: '',
+          result: '건유완료',
+          expected_date: '',
+          status: 'done',
+          notes: data.notes || '',
+        });
+        animal.current_zone = '건유칸';
+        showToast('건유 기록이 저장되었습니다.');
+      } else if (actionType === 'calving') {
+        // 이전 미완료 예정일 정리
+        db.breeding_logs.forEach((b) => {
+          if (b.animal_id === animalId && b.status !== 'done') {
+            b.status = 'done';
+            b.expected_date = '';
+          }
+        });
+        db.breeding_logs.push({
+          id: uid('b'),
+          animal_id: animalId,
+          event_date: data.event_date,
+          event_type: '분만',
+          sire_ref: '',
+          result: data.result,
+          expected_date: '',
+          status: 'done',
+          notes: data.notes || '',
+        });
+
+        let calfMsg = '';
+        if (data.result !== '사산') {
+          const calfTag = (data.calf_ear_tag || '').trim() || `CALF-${Date.now().toString().slice(-6)}`;
+          db.animals.push({
+            id: uid('a'),
+            ear_tag_no: calfTag,
+            alias: (data.calf_alias || '').trim() || `${animal.alias || animal.ear_tag_no} 자축`,
+            species: animal.species,
+            breed: animal.breed,
+            sex: data.calf_sex || '암',
+            birth_date: data.event_date,
+            status: '사육중',
+            current_zone: '송아지사 1번',
+            origin_type: '자가생산',
+            dam_id: animal.id,
+            breeding_phase: '육성',
+          });
+          calfMsg = ` 송아지(${calfTag}) 자동 등록 완료!`;
+        }
+        showToast(`분만 기록 및 예정일 정리 완료.${calfMsg}`);
+      }
+
+      saveData();
+      closeBreedingActionModal();
+      renderDashboard();
+      if (!document.getElementById('modal-animal-drawer').classList.contains('hidden')) {
+        renderAnimalDrawer(animalId);
+      }
+    }
+
+    // =========================================================================
+    // 6. 개체 상세 드로어 (번식 타임라인 + 건강/휴약 배지 + 출하 차단 테스트)
+    // =========================================================================
+    function openAnimalDrawer(animalId) {
+      currentAnimalId = animalId;
+      renderAnimalDrawer(animalId);
+      document.getElementById('modal-animal-drawer').classList.remove('hidden');
+    }
+
+    function closeAnimalDrawer() {
+      document.getElementById('modal-animal-drawer').classList.add('hidden');
+    }
+
+    function renderAnimalDrawer(animalId) {
+      const animal = db.animals.find((a) => a.id === animalId);
+      if (!animal) return;
+      const metrics = getAnimalMetrics(animalId);
+      const dam = animal.dam_id ? db.animals.find((a) => a.id === animal.dam_id) : null;
+      const calves = db.animals.filter((a) => a.dam_id === animalId);
+
+      document.getElementById('drawer-title').textContent = `${animal.ear_tag_no} ${animal.alias ? `(${animal.alias})` : ''}`;
+      document.getElementById('drawer-subtitle').textContent = `${animal.breed} · ${animal.sex} · ${animal.current_zone} · ${animal.status}`;
+
+      const timelineHtml = metrics.logs.length
+        ? metrics.logs
+            .map(
+              (b) => `
+              <div class="p-3.5 rounded-xl border border-slate-200 bg-slate-50/70 space-y-1">
+                <div class="flex items-center justify-between">
+                  <span class="text-xs font-extrabold px-2 py-0.5 rounded bg-brand-100 text-brand-900">${b.event_type}</span>
+                  <span class="text-xs font-bold text-slate-500">${b.event_date}</span>
+                </div>
+                <p class="text-sm font-bold text-slate-900">${b.result || '-'}${b.sire_ref ? ` · 종모축 ${b.sire_ref}` : ''}</p>
+                ${b.expected_date ? `<p class="text-xs font-semibold text-amber-700">예정일: ${b.expected_date} (${b.status === 'done' ? '완료' : '진행중'})</p>` : ''}
+                ${b.notes ? `<p class="text-xs text-slate-600">${b.notes}</p>` : ''}
+              </div>
+            `
+            )
+            .join('')
+        : '<p class="text-sm text-slate-500 text-center py-6">번식·분만 이력이 없습니다.</p>';
+
+      document.getElementById('drawer-body').innerHTML = `
+        ${metrics.activeWithdrawal ? `
+          <div class="p-3.5 rounded-xl bg-red-600 text-white text-xs font-extrabold flex items-center justify-between gap-2">
+            <span>⛔ 휴약 진행 중 (~${metrics.activeWithdrawal.withdrawal_end_date}, D-${metrics.withdrawalDaysLeft})</span>
+            <span>출하 차단됨</span>
+          </div>
+        ` : ''}
+
+        <div class="p-4 rounded-2xl border border-slate-200 space-y-2 text-sm">
+          <div class="flex justify-between"><span class="text-slate-500">모축</span><span class="font-bold">${dam ? `${dam.ear_tag_no} (${dam.alias || ''})` : '-'}</span></div>
+          <div class="flex justify-between"><span class="text-slate-500">등록 자축</span><span class="font-bold">${calves.length ? calves.map((c) => c.ear_tag_no).join(', ') : '-'}</span></div>
+        </div>
+
+        <div class="flex gap-2">
+          <button onclick="closeAnimalDrawer();openBreedingActionModal('${animal.id}','insemination')" class="flex-1 py-2.5 rounded-xl bg-sky-600 text-white text-xs font-extrabold">+ 수정</button>
+          <button onclick="closeAnimalDrawer();openBreedingActionModal('${animal.id}','preg_check')" class="flex-1 py-2.5 rounded-xl bg-indigo-600 text-white text-xs font-extrabold">+ 감정</button>
+          <button onclick="closeAnimalDrawer();openBreedingActionModal('${animal.id}','calving')" class="flex-1 py-2.5 rounded-xl bg-amber-500 text-white text-xs font-extrabold">+ 분만</button>
+          <button onclick="attemptShipAnimal('${animal.id}')" class="py-2.5 px-3 rounded-xl bg-slate-900 text-white text-xs font-extrabold">출하</button>
+        </div>
+
+        <div class="space-y-2.5">
+          <h4 class="text-sm font-extrabold text-slate-900">번식·분만 이력 타임라인</h4>
+          ${timelineHtml}
+        </div>
+      `;
+    }
+
+    function attemptShipAnimal(animalId) {
+      const animal = db.animals.find((a) => a.id === animalId);
+      if (!animal) return;
+      const metrics = getAnimalMetrics(animalId);
+      if (metrics.activeWithdrawal) {
+        openConfirmModal({
+          title: '출하 차단 (휴약기간 진행 중)',
+          icon: '⛔',
+          message: `${animal.ear_tag_no} 개체는 휴약기간(~${metrics.activeWithdrawal.withdrawal_end_date}, D-${metrics.withdrawalDaysLeft}) 중이므로 출하할 수 없습니다.`,
+          okText: '확인',
+          showCancel: false,
+        });
+        return;
+      }
+      openConfirmModal({
+        title: '출하 처리 확인',
+        icon: '🚚',
+        message: `${animal.ear_tag_no} 개체를 출하 완료 상태로 변경하시겠습니까?`,
+        okText: '출하 확정',
+        okClass: 'bg-slate-900 hover:bg-slate-800',
+        onConfirm: () => {
+          animal.status = '출하';
+          animal.current_zone = '출하완료';
+          db.movement_logs.push({
+            id: uid('m'),
+            animal_id: animalId,
+            event_date: getTodayKst(),
+            event_type: '출하',
+            from_loc: animal.current_zone,
+            to_loc: '공판장',
+            amount: 0,
+            cert_no: '',
+            reason: '출하',
+            notes: '',
+          });
+          saveData();
+          closeAnimalDrawer();
+          renderDashboard();
+          showToast('출하 처리되었습니다.');
+        },
+      });
+    }
+
+    // =========================================================================
+    // 7. JSON 백업·복원 & CSV 내보내기/가져오기 & 삭제
+    // =========================================================================
+    function downloadFullJsonBackup() {
+      const blob = new Blob([JSON.stringify(db, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `목장번식_전체백업_${getTodayKst()}.json`;
+      a.click();
+      URL.revokeObjectURL(url);
+      showToast('전체 JSON 백업 파일이 다운로드되었습니다.');
+    }
+
+    function handleJsonRestore(e) {
+      const file = e.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = (ev) => {
+        try {
+          const parsed = JSON.parse(String(ev.target.result || ''));
+          if (!Array.isArray(parsed.animals) || !Array.isArray(parsed.breeding_logs)) {
+            showToast('올바른 백업 JSON 형식이 아닙니다.', 'error');
+            return;
+          }
+          db = {
+            animals: parsed.animals,
+            health_logs: parsed.health_logs || [],
+            breeding_logs: parsed.breeding_logs || [],
+            growth_logs: parsed.growth_logs || [],
+            movement_logs: parsed.movement_logs || [],
+          };
+          saveData();
+          closeImportModal();
+          renderDashboard();
+          showToast('전체 데이터가 복원되었습니다.');
+        } catch {
+          showToast('JSON 파일을 읽는 중 오류가 발생했습니다.', 'error');
+        }
+      };
+      reader.readAsText(file, 'utf-8');
+    }
+
+    function promptDeleteAnimal() {
+      const animal = db.animals.find((a) => a.id === currentAnimalId);
+      if (!animal) return;
+      openConfirmModal({
+        title: '개체 삭제 확인',
+        message: `[${animal.ear_tag_no}${animal.alias ? ` · ${animal.alias}` : ''}] 개체와 관련 이력을 삭제하시겠습니까?`,
+        okText: '삭제',
+        okClass: 'bg-red-600 hover:bg-red-700',
+        onConfirm: () => {
+          db.animals = db.animals.filter((a) => a.id !== animal.id);
+          db.health_logs = db.health_logs.filter((x) => x.animal_id !== animal.id);
+          db.breeding_logs = db.breeding_logs.filter((x) => x.animal_id !== animal.id);
+          db.growth_logs = db.growth_logs.filter((x) => x.animal_id !== animal.id);
+          db.movement_logs = db.movement_logs.filter((x) => x.animal_id !== animal.id);
+          saveData();
+          closeAnimalDrawer();
+          navigateHome();
+          showToast('개체가 삭제되었습니다.');
+        },
+      });
+    }
+
+    // =========================================================================
+    // 7. CSV 백업 다운로드 & 업로드 미리보기
+    // =========================================================================
+    function openImportModal() {
+      pendingCsvAnimals = [];
+      document.getElementById('csv-file-input').value = '';
+      document.getElementById('csv-preview-area').classList.add('hidden');
+      document.getElementById('modal-import').classList.remove('hidden');
+    }
+
+    function closeImportModal() {
+      document.getElementById('modal-import').classList.add('hidden');
+    }
+
+    function downloadAnimalsCsv() {
+      const header = ['이표번호', '별칭', '축종', '품종', '성별', '생년월일', '현재상태', '현재구역', '입식구분'];
+      const rows = db.animals.map((a) =>
+        [a.ear_tag_no, a.alias || '', a.species, a.breed, a.sex, a.birth_date || '', a.status, a.current_zone, a.origin_type]
+          .map((v) => `"${String(v).replace(/"/g, '""')}"`)
+          .join(',')
+      );
+      const csv = '\uFEFF' + [header.join(','), ...rows].join('\n');
+      const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `목장개체목록_${getTodayKst()}.csv`;
+      a.click();
+      URL.revokeObjectURL(url);
+      showToast('CSV 백업 파일이 다운로드되었습니다.');
+    }
+
+    function handleCsvFilePreview(e) {
+      const file = e.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = (ev) => {
+        const text = String(ev.target.result || '').replace(/^\uFEFF/, '').trim();
+        const lines = text.split(/\r?\n/).filter((l) => l.trim() !== '');
+        if (lines.length < 2) {
+          showToast('데이터 행이 없는 CSV 파일입니다.', 'error');
+          return;
+        }
+        pendingCsvAnimals = [];
+        for (let i = 1; i < lines.length; i++) {
+          const cols = lines[i].split(',').map((c) => c.trim().replace(/^"|"$/g, ''));
+          if (!cols[0]) continue;
+          pendingCsvAnimals.push({
+            id: uid('a'),
+            ear_tag_no: cols[0],
+            alias: cols[1] || '',
+            species: cols[2] || '소',
+            breed: cols[3] || '한우',
+            sex: cols[4] || '암',
+            birth_date: cols[5] || '',
+            status: cols[6] || '사육중',
+            current_zone: cols[7] || '미지정',
+            origin_type: cols[8] || '자가생산',
+          });
+        }
+
+        document.getElementById('csv-preview-count').textContent = pendingCsvAnimals.length;
+        document.getElementById('csv-preview-tbody').innerHTML = pendingCsvAnimals
+          .map(
+            (a) => `
+            <tr class="border-b border-slate-100">
+              <td class="p-2.5 font-bold">${a.ear_tag_no}</td>
+              <td class="p-2.5">${a.alias || '-'}</td>
+              <td class="p-2.5">${a.sex}</td>
+              <td class="p-2.5">${a.current_zone}</td>
+              <td class="p-2.5">${a.status}</td>
+            </tr>
+          `
+          )
+          .join('');
+        document.getElementById('csv-preview-area').classList.remove('hidden');
+      };
+      reader.readAsText(file, 'utf-8');
+    }
+
+    function commitCsvImport() {
+      let added = 0;
+      pendingCsvAnimals.forEach((item) => {
+        if (!db.animals.some((a) => a.ear_tag_no === item.ear_tag_no)) {
+          db.animals.push(item);
+          added++;
+        }
+      });
+      saveData();
+      closeImportModal();
+      renderDashboard();
+      showToast(`${added}두가 새로 등록되었습니다. (중복 제외)`);
+    }
+
+    function promptResetDemoData() {
+      openConfirmModal({
+        title: '샘플 데이터 초기화',
+        message: '현재 저장된 데이터를 모두 지우고 초기 가상 한우 10두 샘플 데이터로 되돌리시겠습니까?',
+        okText: '초기화',
+        okClass: 'bg-slate-800 hover:bg-slate-900',
+        onConfirm: () => {
+          db = createInitialData();
+          saveData();
+          closeImportModal();
+          navigateHome();
+          showToast('샘플 데이터로 초기화되었습니다.');
+        },
+      });
+    }
+
+    // 초기화 실행
+    document.addEventListener('DOMContentLoaded', () => {
+      document.getElementById('header-date-label').textContent = `기준일: ${getTodayKst()} (KST)`;
+      renderDashboard();
+      if (initSupabaseClient()) {
+        pullFromSupabase(false);
+      }
+    });
+  </script>
+</body>
+</html>
